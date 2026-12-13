@@ -1,12 +1,12 @@
 /* Tunebox offline support: keeps a copy of the app so it opens with no internet.
    Your music is never cached here — it is always read straight from your own files. */
-var CACHE = 'tunebox-v30';
+var CACHE = 'tunebox-v31';
 var ASSETS = [
   './',
   'index.html',
-  'css/style.css?v=30',
-  'js/app.js?v=30',
-  'js/metadata.js?v=30',
+  'css/style.css?v=31',
+  'js/app.js?v=31',
+  'js/metadata.js?v=31',
   'js/vendor/qrcode.js', 'js/vendor/jsqr.js', 'js/vendor/peerjs.js',
   'icon.svg',
   'icons/icon-192.png',
@@ -68,7 +68,7 @@ self.addEventListener('fetch', function (e) {
       });
     };
     var net = fetch(req, { cache: 'no-cache' }).then(function (res) {
-      if (res && res.ok) cache.put(req, res.clone());
+      if (res && res.ok && res.status === 200) cache.put(req, res.clone()).catch(function () { /* not cacheable */ });
       return res;
     });
     // don't wait forever on a bad connection

@@ -80,7 +80,7 @@
     settings.repeat = state.repeat;
     settings.volume = vol;
     settings.muted = muted;
-    try { localStorage.setItem('tunebox.settings', JSON.stringify(settings)); } catch (e) { /* ignore */ }
+    try { localStorage.setItem('tunebox.settings', JSON.stringify(settings)); } catch (e) { storageFull(); }
   }
 
   /* ------------------------------ helpers ------------------------------ */
@@ -431,6 +431,16 @@
   var coverCache = new Map(); // albumKey -> Promise<{url, rgb}|null>
   var coverSync = new Map();  // albumKey -> {url, rgb} | null   (once resolved)
   var coverActive = 0, coverWaiting = [];
+  var COVER_LIMIT = 120;
+  function evictCover(key) {
+    var c = coverSync.get(key);
+    coverSync.delete(key);
+    coverCache.delete(key);
+    if (c && c.url) { try { URL.revokeObjectURL(c.url); } catch (e) { /* ignore */ } }
+  }
+  function trimCovers() {
+    while (coverSync.size > COVER_LIMIT) evictCover(coverSync.keys().next().value);
+  }
 
   function limited(fn) {
     return new Promise(function (resolve) {
@@ -464,7 +474,7 @@
         if (!c && state.folderImages.get(t.dir)) return processCover(state.folderImages.get(t.dir).file);
         return c;
       });
-    }).then(function (c) { coverSync.set(key, c || null); return c || null; });
+    }).then(function (c) { coverSync.set(key, c || null); trimCovers(); return c || null; });
     coverCache.set(key, p);
     return p;
   }
@@ -801,7 +811,11 @@
     $('search').disabled = $('search2').disabled = v === 'queue';
     $('countFavs').textContent = has && favCount() ? favCount() : '';
 
-    if (!has && !isSet) { $('noResults').hidden = true; return; }
+    if (!has && !isSet) {
+      $('topTitle').textContent = VIEW_TITLES[v] || '';
+      $('noResults').hidden = true;
+      return;
+    }
     renderHero(soft);
     if (isSet) {
       if (v === 'settings' && !soft) { renderSettings(); updateStorageText(); }
@@ -1477,7 +1491,7 @@
     try {
       localStorage.setItem('tunebox.stats', JSON.stringify(stats));
       localStorage.setItem('tunebox.history', JSON.stringify(history));
-    } catch (e) { /* ignore quota */ }
+    } catch (e) { storageFull(); }
   }, 2000);
   window.addEventListener('pagehide', function () { if (state.current) finishStats(state.current); saveStatsSoon(); });
 
@@ -1697,7 +1711,7 @@
     if (!t) return;
     if (typeof toggleFavFor === 'function') { toggleFavFor(t); return; }
     if (favs[t.path]) delete favs[t.path]; else favs[t.path] = 1;
-    try { localStorage.setItem('tunebox.favs', JSON.stringify(Object.keys(favs))); } catch (e) { /* ignore */ }
+    lsSet('tunebox.favs', Object.keys(favs));
     updateFavButtons();
     $('countFavs').textContent = favCount() || '';
     if (state.view === 'favorites') { invalidate(); renderAll(); } else renderRows();
@@ -2489,7 +2503,7 @@
     var w = window.innerWidth;
     shell.classList.toggle('w-split', w < 1100);
     shell.classList.toggle('w-compact', w <= 720);
-    renderRows();
+    if (isListView(state.view)) renderRowsOnScroll();
   }
   function closeDrawers() { /* no drawers in this layout */ }
   function toggleInspector() { setInspTab(state.inspTab === 'queue' ? 'lyrics' : 'queue'); }
@@ -2518,9 +2532,9 @@
       localStorage.setItem('tunebox.last', JSON.stringify({
         path: state.current.path,
         time: audio.currentTime || 0,
-        queue: state.queue.map(function (id) { var t = state.byId.get(id); return t ? t.path : ''; }).slice(0, 5000)
+        queue: state.queue.map(function (id) { var t = state.byId.get(id); return t ? t.path : ''; }).slice(0, 1000)
       }));
-    } catch (e) { /* ignore (quota) */ }
+    } catch (e) { storageFull(); }
   }
   var saveLastSoon = throttle(saveLast, 5000);
   window.addEventListener('pagehide', saveLast);
@@ -3400,7 +3414,16 @@
      ===================================================================== */
 
   function lsGet(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
-  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* quota */ } }
+  var storageWarned = false;
+  function storageFull() {
+    if (storageWarned) return;
+    storageWarned = true;
+    toast('This browser’s storage is full, so playlists and favourites may stop saving. Free some space in Settings.', 6000);
+  }
+  function lsSet(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); return true; }
+    catch (e) { storageFull(); return false; }
+  }
   function trackKey(t) { return (t.title + '|' + artistOf(t) + '|' + t.album).toLowerCase(); }
   var keyIndex = null;
   function byKey(k) {
@@ -4219,10 +4242,13 @@
     idbGet('shared').then(function (list) {
       list = list || [];
       if (!list.length) return;
+      var seenPaths = {};
       var entries = list.map(function (x) {
         var f;
         try { f = new File([x.blob], x.name, { type: x.type }); } catch (e) { f = x.blob; f.name = x.name; }
-        return { file: f, path: 'Shared/' + x.name };
+        var path = uniqueLibraryPath('Shared', safeIncomingName(x.name) || 'shared-song', seenPaths);
+        seenPaths[path] = 1;
+        return { file: f, path: path };
       });
       idbSet('shared', []);
       ingest(entries, 'Shared');
@@ -4256,11 +4282,26 @@
     }
     return 'j' + b64u(bytes);
   }
+  var MAX_CODE_BYTES = 4 * 1048576;
   async function unpack(str) {
+    if (typeof str !== 'string' || !str) throw new Error('bad code');
     var bytes = unb64u(str.slice(1));
+    if (bytes.length > MAX_CODE_BYTES) throw new Error('code too big');
     if (str[0] === 'z') {
+      if (!window.DecompressionStream) throw new Error('no decompression');
       var ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-      bytes = new Uint8Array(await new Response(ds).arrayBuffer());
+      var reader = ds.getReader(), chunks = [], total = 0;
+      for (;;) {
+        var step = await reader.read();
+        if (step.done) break;
+        total += step.value.length;
+        // A crafted code must not be able to expand into hundreds of MB in memory.
+        if (total > MAX_CODE_BYTES) { try { await reader.cancel(); } catch (e) { /* ignore */ } throw new Error('code too big'); }
+        chunks.push(step.value);
+      }
+      var out = new Uint8Array(total), off = 0;
+      chunks.forEach(function (c) { out.set(c, off); off += c.length; });
+      bytes = out;
     }
     return JSON.parse(new TextDecoder().decode(bytes));
   }
@@ -4283,24 +4324,44 @@
     return p;
   }
   function applyPayload(p, quiet) {
+    if (!p || typeof p !== 'object') return;
     var nPl = 0, nFav = 0;
-    (p.pl || []).forEach(function (x) {
+    (Array.isArray(p.pl) ? p.pl : []).forEach(function (x) {
+      if (!x || typeof x.n !== 'string') return;
       var mine = playlists.filter(function (y) { return y.name === x.n; })[0];
       if (!mine) { mine = { id: 'pl' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), name: x.n, items: [], created: Date.now() }; playlists.push(mine); nPl++; }
       var have = new Set(mine.items.map(function (it) { return it.k; }));
-      (x.k || []).forEach(function (k) {
-        if (have.has(k)) return;
+      (Array.isArray(x.k) ? x.k : []).forEach(function (k) {
+        if (typeof k !== 'string' || have.has(k)) return;
         var t = byKey(k);
         mine.items.push({ p: t ? t.path : '', k: k });
         have.add(k);
       });
     });
-    (p.f || []).forEach(function (k) { var t = byKey(k); if (t) { if (!favs[t.path]) { favs[t.path] = 1; nFav++; } } else if (!favKeys.has(k)) { favKeys.add(k); nFav++; } });
-    if (p.eq && p.eq.length === EQ_BANDS.length) setEq(p.eq);
-    if (p.s) Object.keys(p.s).forEach(function (k) { if (p.s[k] !== undefined && p.s[k] !== null) settings[k] = p.s[k]; });
-    if (p.stats) Object.keys(p.stats).forEach(function (k) { var t = byKey(k); if (t && !stats[t.path]) stats[t.path] = p.stats[k]; });
-    if (p.daily) Object.keys(p.daily).forEach(function (k) { daily[k] = Math.max(daily[k] || 0, p.daily[k]); });
-    if (p.edits) Object.keys(p.edits).forEach(function (k) { var t = byKey(k); if (t && !edits[t.path]) { edits[t.path] = p.edits[k]; applyEdit(t); } });
+    (Array.isArray(p.f) ? p.f : []).forEach(function (k) {
+      if (typeof k !== 'string') return;
+      var t = byKey(k);
+      if (t) { if (!favs[t.path]) { favs[t.path] = 1; nFav++; } } else if (!favKeys.has(k)) { favKeys.add(k); nFav++; }
+    });
+    if (Array.isArray(p.eq) && p.eq.length === EQ_BANDS.length && p.eq.every(function (v) { return typeof v === 'number' && isFinite(v); })) setEq(p.eq);
+    if (p.s && typeof p.s === 'object') {
+      // Only the handful of look/sound settings we actually sync — never arbitrary keys.
+      var synced = {
+        accent: function (v) { return typeof v === 'string'; },
+        theme: function (v) { return typeof v === 'string'; },
+        crossfade: function (v) { return typeof v === 'number' && isFinite(v); },
+        djVariety: function (v) { return typeof v === 'number' && isFinite(v); },
+        preamp: function (v) { return typeof v === 'number' && isFinite(v); },
+        level: function (v) { return typeof v === 'boolean'; }
+      };
+      Object.keys(synced).forEach(function (k) {
+        if (p.s[k] === undefined || p.s[k] === null || !synced[k](p.s[k])) return;
+        settings[k] = k === 'crossfade' ? Math.max(0, Math.min(12, p.s[k])) : k === 'preamp' ? Math.max(-12, Math.min(12, p.s[k])) : k === 'djVariety' ? Math.max(0, Math.min(1, p.s[k])) : p.s[k];
+      });
+    }
+    if (p.stats && typeof p.stats === 'object') Object.keys(p.stats).forEach(function (k) { var t = byKey(k), v = p.stats[k]; if (t && !stats[t.path] && v && typeof v === 'object') stats[t.path] = v; });
+    if (p.daily && typeof p.daily === 'object') Object.keys(p.daily).forEach(function (k) { var v = +p.daily[k]; if (isFinite(v)) daily[k] = Math.max(daily[k] || 0, v); });
+    if (p.edits && typeof p.edits === 'object') Object.keys(p.edits).forEach(function (k) { var t = byKey(k), v = p.edits[k]; if (t && !edits[t.path] && v && typeof v === 'object') { edits[t.path] = v; applyEdit(t); } });
     lsSet('tunebox.favs', Object.keys(favs));
     lsSet('tunebox.favKeys', Array.from(favKeys));
     lsSet('tunebox.daily', daily);
@@ -4402,11 +4463,14 @@
 
   var STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
   var peers = [];          // { id, pc, dc, name, role, kind, open, remoteState, files }
-  var relay = null;        // { ws, id, open, onmsg }
+  var relay = null;        // pairing relay: only devices you chose to pair may reach it
+  var partyRelay = null;   // separate relay: only party guests may reach it
+  var partyLink = '';
   var hostPending = null;  // our own offer for offline pairing { pc, dc, peer }
   var remotePeer = null;   // the peer we're currently remote-controlling
   var partyOn = false;
   var syncMuted = false;
+  var pendingApproval = null; // incoming device waiting for "Allow"
 
   function defaultDeviceName() {
     if (IS_IOS) return /iPad/.test(navigator.userAgent) ? 'iPad' : 'iPhone';
@@ -4434,10 +4498,13 @@
       document.head.appendChild(s);
     });
   }
-  function relayConnect() {
-    if (relay && relay.ready && !relay.dead) return relay.ready;
-    relay = { id: 'tunebox-' + randId(10), open: false, dead: false, peer: null };
-    var r = relay;
+  function relayConnect() { return relayFor('pair'); }
+  function partyRelayConnect() { return relayFor('party'); }
+  function relayFor(role) {
+    var cur = role === 'party' ? partyRelay : relay;
+    if (cur && cur.ready && !cur.dead) return cur.ready;
+    var r = { id: 'tunebox-' + randId(10), open: false, dead: false, peer: null, role: role };
+    if (role === 'party') partyRelay = r; else relay = r;
     r.ready = loadScript('js/vendor/peerjs.js', function () { return !!window.Peer; }).then(function () {
       return new Promise(function (resolve, reject) {
         var pj = new window.Peer(r.id, { debug: 0, config: { iceServers: STUN } });
@@ -4450,21 +4517,26 @@
         });
         pj.on('disconnected', function () { if (!r.dead) { try { pj.reconnect(); } catch (e) {} } });
         pj.on('close', function () { r.dead = true; r.open = false; });
-        pj.on('connection', onRelayConnection);
+        pj.on('connection', function (conn) { onRelayConnection(conn, role); });
       });
     });
     r.ready.catch(function () { r.dead = true; });
     return r.ready;
   }
-  // someone scanned our code (or joined the party)
-  function onRelayConnection(conn) {
+  // Someone reached one of our relays. Trust is decided here by *which* relay they
+  // reached — never by a `kind` field the connecting device can write.
+  function onRelayConnection(conn, role) {
     var md = conn.metadata || {};
-    if (md.kind === 'guest' && !partyOn) { setTimeout(function () { try { conn.close(); } catch (e) {} }, 300); toast('Someone tried to join your party, but party mode is off.'); return; }
-    conn.on('open', function () { adoptConn(conn, 'answerer', md.name, md.kind === 'guest' ? 'guest' : 'device'); });
+    if (role === 'party') {
+      if (!partyOn) { setTimeout(function () { try { conn.close(); } catch (e) {} }, 300); toast('Someone tried to join your party, but party mode is off.'); return; }
+      conn.on('open', function () { adoptConn(conn, 'answerer', md.name, 'guest'); });
+      return;
+    }
+    conn.on('open', function () { adoptConn(conn, 'answerer', md.name, 'device', { pending: true }); });
   }
   // turn a PeerJS connection into one of our peers (we use its data channel directly)
   function adoptConn(conn, side, name, kind, extra) {
-    var peer = { id: randId(6), pc: conn.peerConnection, dc: null, name: name || 'Device', kind: kind, side: side, open: false, remoteState: null, incoming: null, conn: conn };
+    var peer = { id: randId(6), pc: conn.peerConnection, dc: null, name: String(name || 'Device').slice(0, 60), kind: kind, side: side, open: false, remoteState: null, incoming: null, conn: conn };
     if (extra) Object.keys(extra).forEach(function (k) { peer[k] = extra[k]; });
     peers.push(peer);
     if (peer.pc) peer.pc.addEventListener('connectionstatechange', function () { if (peer.pc.connectionState === 'failed' || peer.pc.connectionState === 'closed') dropPeer(peer); });
@@ -4487,7 +4559,7 @@
   /* ---------------- WebRTC peers ---------------- */
   function newPeer(side, name, kind) {
     var pc = new RTCPeerConnection({ iceServers: navigator.onLine === false ? [] : STUN });
-    var peer = { id: randId(6), pc: pc, dc: null, name: name || 'Device', kind: kind || 'device', side: side, open: false, remoteState: null, incoming: null };
+    var peer = { id: randId(6), pc: pc, dc: null, name: String(name || 'Device').slice(0, 60), kind: kind || 'device', side: side, open: false, remoteState: null, incoming: null };
     peers.push(peer);
     pc.onconnectionstatechange = function () {
       if (pc.connectionState === 'failed' || pc.connectionState === 'closed') dropPeer(peer);
@@ -4521,8 +4593,60 @@
     try { peer.pc.close(); } catch (e) {}
     try { peer.conn && peer.conn.close(); } catch (e) {}
     if (remotePeer === peer) remotePeer = null;
+    if (pendingApproval === peer) pendingApproval = null;
     if (peer.open) toast(peer.name + ' disconnected', 1800);
     refreshConnectUi();
+  }
+  // Close only the "connecting / code" dialogs, never an unrelated dialog the person has open.
+  function closeConnectModal() {
+    var m = $('modal');
+    if (!$('modalBack').hidden && m.querySelector('#hostCopy, #hostScanBack, #replyCopy, #partyCopy, #partyStop, #connectingMsg, #peerAllow, #peerDeny')) closeModal();
+  }
+  function peerConnected(peer) {
+    if (hostPending && hostPending.peer !== peer) { dropPeer(hostPending.peer); hostPending = null; }
+    send(peer, { t: 'hello', name: deviceName(), kind: peer.kind === 'guest' && peer.side === 'offerer' ? 'guest' : 'device', songs: state.tracks.length, party: partyOn });
+    if (peer.kind !== 'guest') pushSync(peer);
+    sendState(peer);
+    closeConnectModal();
+    if ((peer.kind === 'guest' && peer.side === 'offerer') || peer.autoRemote) { remotePeer = peer; setView('remote'); }
+    toast('Connected to ' + peer.name, 2000);
+    refreshConnectUi();
+  }
+  function denyPeer(peer) {
+    peer.pending = false;
+    peer.open = false;
+    if (pendingApproval === peer) pendingApproval = null;
+    try { peer.conn && peer.conn.close(); } catch (e) {}
+    dropPeer(peer);
+  }
+  function approvePeer(peer) {
+    peer.pending = false;
+    peer.pendingAsked = false;
+    if (pendingApproval === peer) pendingApproval = null;
+    closeConnectModal();
+    peerConnected(peer);
+    // We ignored everything the other side sent while waiting, so ask for its sync now.
+    if (peer.kind !== 'guest') send(peer, { t: 'sync-req' });
+  }
+  function promptPeerApproval(peer) {
+    peer.pendingAsked = true;
+    if (pendingApproval && pendingApproval !== peer) denyPeer(pendingApproval);
+    pendingApproval = peer;
+    var decided = false;
+    function answer(allow) {
+      decided = true;
+      pendingApproval = null;
+      closeModal();
+      if (allow) approvePeer(peer); else denyPeer(peer);
+    }
+    openModal('<h3>Allow “' + esc(peer.name) + '” to connect?</h3>' +
+      '<p class="modal-sub">It will be able to control playback here, browse your library and send songs. Only allow it if you just shared your code with it.</p>' +
+      '<div class="modal-actions"><button class="btn" id="peerDeny">Don’t allow</button><span class="spacer"></span><button class="btn primary" id="peerAllow">Allow</button></div>',
+      function (m) {
+        m.querySelector('#peerDeny').addEventListener('click', function () { answer(false); });
+        m.querySelector('#peerAllow').addEventListener('click', function () { answer(true); });
+        return function () { if (!decided) { decided = true; if (pendingApproval === peer) pendingApproval = null; denyPeer(peer); } };
+      });
   }
   function attachChannel(peer, dc) {
     peer.dc = dc;
@@ -4530,13 +4654,12 @@
     dc.bufferedAmountLowThreshold = 1 << 20;
     dc.onopen = function () {
       peer.open = true;
-      send(peer, { t: 'hello', name: deviceName(), kind: peer.kind === 'guest' && peer.side === 'offerer' ? 'guest' : 'device', songs: state.tracks.length, party: partyOn });
-      if (peer.kind !== 'guest') pushSync(peer);
-      sendState(peer);
-      if (!(peer.kind === 'guest' && peer.side === 'answerer')) closeModal();
-      if ((peer.kind === 'guest' && peer.side === 'offerer') || peer.autoRemote) { remotePeer = peer; setView('remote'); }
-      toast('Connected to ' + peer.name, 2000);
-      refreshConnectUi();
+      if (peer.pending) {
+        if (!peer.pendingAsked) promptPeerApproval(peer);
+        refreshConnectUi();
+        return;
+      }
+      peerConnected(peer);
     };
     dc.onclose = function () { dropPeer(peer); };
     dc.onmessage = function (e) { onPeerMessage(peer, e.data); };
@@ -4609,12 +4732,12 @@
     }
     if (data.party) { joinParty(data); return; }
     if (!data.o) { toast('That isn’t a Tunebox code.'); return; }
-    openModal('<h3>Connecting to ' + esc(data.n || 'device') + '…</h3><p class="modal-sub">One moment.</p>', null);
+    openModal('<h3>Connecting to ' + esc(data.n || 'device') + '…</h3><p class="modal-sub" id="connectingMsg">One moment.</p>', null);
     // Prefer the relay when it's reachable: no second scan needed.
     if (data.r && navigator.onLine !== false) {
       try {
         var p1 = await relayDial(data.r, data.n, 'device', { autoRemote: true });
-        if (p1) { if (hostPending) { dropPeer(hostPending.peer); hostPending = null; } return; }
+        if (p1) { closeConnectModal(); if (hostPending) { dropPeer(hostPending.peer); hostPending = null; } return; }
       } catch (e) { /* fall back to scanning a reply */ }
     }
     // Offline: answer their offer and show a reply code for them to scan.
@@ -4643,11 +4766,7 @@
   }
 
   /* ---------------- party mode ---------------- */
-  async function startParty() {
-    try { await relayConnect(); } catch (e) { toast('Party mode needs internet on this device (so guests can find it).', 3500); return; }
-    partyOn = true;
-    var code = await packCode({ v: 1, party: 1, r: relay.id, n: deviceName() });
-    var link = joinLink(code);
+  function showPartyModal(link) {
     openModal('<h3>🎉 Party mode is on</h3><p class="modal-sub">Friends scan this to add songs to your queue from their phones — no app needed.</p>' +
       '<div class="qr big">' + qrSvg(link, 3) + '</div>' +
       '<div class="modal-actions wrap"><button class="btn" id="partyCopy">Copy link</button><button class="btn" id="partyStop">End party</button><span class="spacer"></span><button class="btn primary" data-close>Done</button></div>',
@@ -4655,33 +4774,50 @@
         m.querySelector('#partyCopy').addEventListener('click', function () { copyText(link); });
         m.querySelector('#partyStop').addEventListener('click', function () { stopParty(); closeModal(); });
       }, 'wide');
+  }
+  async function startParty() {
+    if (partyOn && partyLink && partyRelay && !partyRelay.dead) { showPartyModal(partyLink); return; }
+    try { await partyRelayConnect(); } catch (e) { partyOn = false; partyLink = ''; refreshConnectUi(); toast('Party mode needs internet on this device (so guests can find it).', 3500); return; }
+    partyOn = true;
+    var code = await packCode({ v: 1, party: 1, r: partyRelay.id, n: deviceName() });
+    partyLink = joinLink(code);
+    showPartyModal(partyLink);
     refreshConnectUi();
   }
   function stopParty() {
     partyOn = false;
+    partyLink = '';
     peers.filter(function (p) { return p.kind === 'guest'; }).forEach(function (p) { send(p, { t: 'bye' }); dropPeer(p); });
+    // rotate the party address so an old link can't rejoin a later party
+    if (partyRelay) {
+      try { partyRelay.dead = true; partyRelay.peer && partyRelay.peer.destroy(); } catch (e) {}
+      partyRelay = null;
+    }
     toast('Party ended', 1400);
     refreshConnectUi();
   }
   async function joinParty(data) {
-    openModal('<h3>Joining ' + esc(data.n || 'the party') + '…</h3><p class="modal-sub">One moment.</p>', null);
+    openModal('<h3>Joining ' + esc(data.n || 'the party') + '…</h3><p class="modal-sub" id="connectingMsg">One moment.</p>', null);
     try {
       var p = await relayDial(data.r, data.n, 'guest');
-      if (!p) { closeModal(); toast('Couldn’t reach the party. Is party mode still on?', 3000); }
-    } catch (e) { closeModal(); toast('Joining a party needs internet.', 3000); }
+      if (p) closeConnectModal();
+      else { closeConnectModal(); toast('Couldn’t reach the party. Is party mode still on?', 3000); }
+    } catch (e) { closeConnectModal(); toast('Joining a party needs internet.', 3000); }
   }
 
   /* ---------------- messages ---------------- */
   var FILE_CHUNK = 64 * 1024;
+  var MAX_INCOMING_BYTES = 256 * 1048576; // per song; browsers may struggle above this anyway
   function onPeerMessage(peer, data) {
+    if (peer.pending) return; // must be approved before it can do anything
     if (typeof data !== 'string') { receiveChunk(peer, data); return; }
     var msg;
     try { msg = JSON.parse(data); } catch (e) { return; }
     var trusted = peer.kind !== 'guest';
     switch (msg.t) {
       case 'hello':
-        peer.name = msg.name || peer.name;
-        peer.songs = msg.songs;
+        peer.name = String(msg.name || peer.name).slice(0, 60);
+        peer.songs = typeof msg.songs === 'number' && isFinite(msg.songs) ? msg.songs : peer.songs;
         if (msg.kind === 'guest') peer.kind = 'guest';
         refreshConnectUi();
         break;
@@ -4694,7 +4830,10 @@
         runRemoteCmd(msg);
         break;
       case 'lib':
-        send(peer, { t: 'libres', q: msg.q, items: searchForRemote(msg.q || '', msg.limit || 60) });
+        var lim = Math.floor(+msg.limit);
+        if (!isFinite(lim) || lim <= 0) lim = 60;
+        lim = Math.min(lim, trusted ? 200 : 60); // guests can't dump the whole library in one go
+        send(peer, { t: 'libres', q: String(msg.q || ''), items: searchForRemote(String(msg.q || ''), lim) });
         break;
       case 'libres':
         if (remotePeer === peer) { peer.libResults = msg.items; renderRemoteLib(); }
@@ -4719,10 +4858,22 @@
         syncMuted = true;
         try { applyPayload(msg.p, true); } finally { syncMuted = false; }
         break;
+      case 'sync-req':
+        if (!trusted || settings.liveSync === false) return;
+        pushSync(peer);
+        break;
       case 'file-start':
         if (!trusted) return;
-        peer.incoming = { id: msg.id, name: msg.name, type: msg.type, size: msg.size, got: 0, parts: [], idx: msg.idx, total: msg.total };
-        updateTransfer(peer.name, msg.name, 0, msg.idx, msg.total, 'in');
+        var sz = Number(msg.size);
+        if (!isFinite(sz) || sz < 0 || sz > MAX_INCOMING_BYTES) {
+          peer.incoming = null;
+          send(peer, { t: 'ok', msg: 'That file is too big to send (256 MB max).' });
+          return;
+        }
+        var nm = safeIncomingName(msg.name);
+        if (!nm) return;
+        peer.incoming = { id: msg.id, name: nm, type: String(msg.type || ''), size: sz, got: 0, parts: [], idx: msg.idx, total: msg.total };
+        updateTransfer(peer.name, nm, 0, msg.idx, msg.total, 'in');
         break;
       case 'file-end':
         finishIncoming(peer);
@@ -4758,12 +4909,17 @@
   }
 
   /* ---------------- sharing what's playing ---------------- */
-  var thumbCache = {};
+  var thumbCache = {}, thumbOrder = [], THUMB_LIMIT = 80;
+  function setThumb(key, val) {
+    if (thumbCache[key] === undefined) thumbOrder.push(key);
+    thumbCache[key] = val;
+    while (thumbOrder.length > THUMB_LIMIT) delete thumbCache[thumbOrder.shift()];
+  }
   function smallCover(t) {
     if (!t) return Promise.resolve('');
     if (thumbCache[t.albumKey] !== undefined) return Promise.resolve(thumbCache[t.albumKey]);
     return getCover(t).then(function (c) {
-      if (!c || !c.url) { thumbCache[t.albumKey] = ''; return ''; }
+      if (!c || !c.url) { setThumb(t.albumKey, ''); return ''; }
       return new Promise(function (res) {
         var img = new Image();
         img.onload = function () {
@@ -4772,10 +4928,10 @@
           cv.getContext('2d').drawImage(img, 0, 0, 160, 160);
           var u = '';
           try { u = cv.toDataURL('image/jpeg', 0.72); } catch (e) { u = ''; }
-          thumbCache[t.albumKey] = u;
+          setThumb(t.albumKey, u);
           res(u);
         };
-        img.onerror = function () { thumbCache[t.albumKey] = ''; res(''); };
+        img.onerror = function () { setThumb(t.albumKey, ''); res(''); };
         img.src = c.url;
       });
     });
@@ -4817,8 +4973,15 @@
   var sendQueue = [], sending = false;
   function sendTracks(peer, list) {
     if (!peer || !peer.open) { toast('Connect a device first.'); return; }
-    list.forEach(function (t) { sendQueue.push({ peer: peer, file: t.file || t, name: (t.file ? t.file.name : t.name) }); });
-    toast('Sending ' + plural(list.length, 'song') + ' to ' + peer.name + '…', 2000);
+    var skipped = 0;
+    list.forEach(function (t) {
+      var f = t.file || t;
+      if (!f || (f.size && f.size > MAX_INCOMING_BYTES)) { skipped++; return; }
+      sendQueue.push({ peer: peer, file: f, name: (t.file ? t.file.name : t.name) });
+    });
+    if (skipped) toast(plural(skipped, 'song') + ' too big to send (256 MB max).', 4000);
+    if (!sendQueue.length) return;
+    toast('Sending ' + plural(list.length - skipped, 'song') + ' to ' + peer.name + '…', 2000);
     pumpSend();
   }
   async function pumpSend() {
@@ -4852,6 +5015,11 @@
     if (!inc) return;
     inc.parts.push(buf);
     inc.got += buf.byteLength;
+    if (inc.got > inc.size || inc.got > MAX_INCOMING_BYTES) {
+      peer.incoming = null;
+      toast('A file was larger than expected and was stopped.', 3000);
+      return;
+    }
     if (inc.parts.length % 32 === 0) updateTransfer(peer.name, inc.name, inc.got / inc.size, inc.idx, inc.total, 'in');
   }
   var receivedBatch = [], receivedFlush = debounce(function () {
@@ -4860,13 +5028,43 @@
     ingest(batch, 'Received');
     storeFiles(batch);
   }, 800);
+  function safeIncomingName(name) {
+    name = String(name || '').split(/[\\\/]/).pop() || '';
+    name = name.replace(/[\u0000-\u001f<>:"|?*]/g, '_').trim();
+    if (!name || name === '.' || name === '..') return '';
+    if (name.length > 180) {
+      var dot = name.lastIndexOf('.');
+      var ext = dot > 0 ? name.slice(dot, dot + 10) : '';
+      name = name.slice(0, Math.max(1, 180 - ext.length)) + ext;
+    }
+    return name;
+  }
+  function uniqueLibraryPath(dir, name, extra) {
+    function taken(p) {
+      if (extra && extra[p]) return true;
+      if (state.byPath.has(p)) return true;
+      for (var i = 0; i < receivedBatch.length; i++) if (receivedBatch[i].path === p) return true;
+      return false;
+    }
+    var path = dir + '/' + name;
+    if (!taken(path)) return path;
+    var dot = name.lastIndexOf('.');
+    var base = dot > 0 ? name.slice(0, dot) : name;
+    var ext = dot > 0 ? name.slice(dot) : '';
+    for (var n = 2; n < 1000; n++) {
+      path = dir + '/' + base + ' (' + n + ')' + ext;
+      if (!taken(path)) return path;
+    }
+    return dir + '/' + base + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + ext;
+  }
   function finishIncoming(peer) {
     var inc = peer.incoming;
     peer.incoming = null;
     if (!inc) return;
+    if (inc.got < inc.size) { toast('That song didn’t finish arriving — ask them to send it again.', 3000); return; }
     var f;
     try { f = new File(inc.parts, inc.name, { type: inc.type }); } catch (e) { f = new Blob(inc.parts, { type: inc.type }); f.name = inc.name; }
-    receivedBatch.push({ file: f, path: 'Received/' + inc.name });
+    receivedBatch.push({ file: f, path: uniqueLibraryPath('Received', inc.name) });
     updateTransfer(peer.name, inc.name, 1, inc.idx, inc.total, 'in');
     receivedFlush();
   }
@@ -4971,12 +5169,13 @@
       '</div>' +
       '<section class="set-card"><div class="set-card-head"><h3>Connected</h3><p>' + (open.length ? plural(open.length, 'device') : 'Nothing connected yet') + ' · this device is “' + esc(deviceName()) + '”</p></div>' +
         open.map(function (p) {
-          var guest = p.kind === 'guest';
+          var guest = p.kind === 'guest', wait = p.pending;
           return '<div class="set-row"><div class="set-text"><div class="set-title">' + esc(p.name) + (guest ? ' <em class="tag">guest</em>' : '') + '</div>' +
-            '<div class="set-desc">' + (p.remoteState && p.remoteState.t ? 'Playing: ' + esc(p.remoteState.t.title) : (p.songs ? plural(p.songs, 'song') : 'Connected')) + '</div></div>' +
+            '<div class="set-desc">' + (wait ? 'Waiting for you to allow it' : (p.remoteState && p.remoteState.t ? 'Playing: ' + esc(p.remoteState.t.title) : (p.songs ? plural(p.songs, 'song') : 'Connected'))) + '</div></div>' +
             '<div class="set-ctl conn-btns">' +
-              (guest ? '' : sBtn('Control', 'data-cc="remote" data-p="' + p.id + '"', true) + sBtn('Send songs', 'data-cc="send" data-p="' + p.id + '"')) +
-              sBtn('Disconnect', 'data-cc="drop" data-p="' + p.id + '"') +
+              (wait ? sBtn('Allow', 'data-cc="allow" data-p="' + p.id + '"', true) + sBtn('Don’t allow', 'data-cc="deny" data-p="' + p.id + '"') :
+                ((guest ? '' : sBtn('Control', 'data-cc="remote" data-p="' + p.id + '"', true) + sBtn('Send songs', 'data-cc="send" data-p="' + p.id + '"')) +
+                sBtn('Disconnect', 'data-cc="drop" data-p="' + p.id + '"'))) +
             '</div></div>';
         }).join('') +
       '</section>' +
@@ -5007,7 +5206,9 @@
     var act = b.getAttribute('data-cc'), peer = peers.filter(function (x) { return x.id === b.getAttribute('data-p'); })[0];
     if (act === 'host') startHosting();
     else if (act === 'scan') openScanner();
-    else if (act === 'party') { if (partyOn) startParty(); else startParty(); }
+    else if (act === 'party') startParty();
+    else if (act === 'allow' && peer) approvePeer(peer);
+    else if (act === 'deny' && peer) { closeConnectModal(); denyPeer(peer); }
     else if (act === 'remote' && peer) { remotePeer = peer; setView('remote'); }
     else if (act === 'send' && peer) openSendDialog(peer);
     else if (act === 'drop' && peer) { send(peer, { t: 'bye' }); dropPeer(peer); }
@@ -5104,12 +5305,25 @@
     if (q) { send(remotePeer, { t: 'addq', id: +q.getAttribute('data-rq') }); q.textContent = '✓'; }
   });
 
-  // incoming #join= links (scanned with the phone camera)
+  // incoming #join= links (opened from a message or scanned with the phone camera)
   function receiveJoin() {
     var m = /#join=([A-Za-z0-9_-]+)/.exec(location.hash);
     if (!m) return;
+    var code = m[1];
     try { window.history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
-    handleCode('join=' + m[1]);
+    unpack(code).then(function (data) {
+      if (!data || typeof data !== 'object' || data.a) { handleCode('join=' + code); return; }
+      var party = !!data.party;
+      openModal('<h3>' + (party ? 'Join “' + esc(data.n || 'a party') + '”?' : 'Connect to “' + esc(data.n || 'this device') + '”?') + '</h3>' +
+        '<p class="modal-sub">' + (party
+          ? 'The host will see your name and the songs you add. Your own library stays on this device.'
+          : 'This links the two devices so they can share playback, playlists and songs. Only continue if you know who sent the link.') + '</p>' +
+        '<div class="modal-actions"><button class="btn" id="joinNo">Cancel</button><span class="spacer"></span><button class="btn primary" id="joinYes">Continue</button></div>',
+        function (mm) {
+          mm.querySelector('#joinNo').addEventListener('click', closeModal);
+          mm.querySelector('#joinYes').addEventListener('click', function () { closeModal(); handleCode('join=' + code); });
+        });
+    }).catch(function () { toast('That link looks broken — ask them to send it again.', 2800); });
   }
 
 
@@ -5907,17 +6121,35 @@
   // enough of the stream to get it (about 16 KB), every 20 seconds.
   function icyWatch(m) {
     if (!window.fetch || !window.ReadableStream) return;
+    function stops() { if (m.timer) { clearInterval(m.timer); m.timer = null; } }
     var once = function () {
       if (radio.meta !== m || !radioPlaying()) return;
+      if (m.ctl) { try { m.ctl.abort(); } catch (e) { /* ignore */ } } // never leave a stalled read running
       var ctl = window.AbortController ? new AbortController() : null;
       m.ctl = ctl;
+      var done = false;
+      var watchdog = null;
+      function finish(stopWatching) {
+        if (done) return;
+        done = true;
+        clearTimeout(watchdog);
+        if (m.ctl === ctl) m.ctl = null;
+        if (stopWatching) stops();
+      }
+      // Give up on this attempt after 15 s so slow stations can't pile up connections.
+      watchdog = setTimeout(function () {
+        finish(false);
+        if (ctl) { try { ctl.abort(); } catch (e) { /* ignore */ } }
+      }, 15000);
       fetch(m.s.url, { headers: { 'Icy-MetaData': '1' }, signal: ctl ? ctl.signal : undefined }).then(function (r) {
+        if (done) return;
         var mi = parseInt(r.headers.get('icy-metaint'), 10);
-        if (!mi || !r.body) { clearInterval(m.timer); if (ctl) ctl.abort(); return; } // this station doesn't share song names
+        if (!mi || !r.body) { finish(true); if (ctl) { try { ctl.abort(); } catch (e) { /* ignore */ } } return; } // this station doesn't share song names
         var reader = r.body.getReader(), got = 0, buf = [];
         function pump() {
           return reader.read().then(function (x) {
-            if (x.done) return;
+            if (done) return;
+            if (x.done) { finish(false); return; }
             buf.push(x.value);
             got += x.value.length;
             if (got < mi + 1) return pump();
@@ -5925,14 +6157,20 @@
             buf.forEach(function (b) { all.set(b, o); o += b.length; });
             var len = all[mi] * 16;
             if (got < mi + 1 + len) return pump();
-            if (ctl) ctl.abort();
+            finish(false);
+            if (ctl) { try { ctl.abort(); } catch (e) { /* ignore */ } }
             var text = new TextDecoder('utf-8').decode(all.subarray(mi + 1, mi + 1 + len));
             var t = /StreamTitle='(.*?)';/.exec(text);
             if (t && radio.meta === m) setSong(cleanStreamTitle(t[1]));
           });
         }
         return pump();
-      }).catch(function () { /* the station doesn't allow this: no song names */ clearInterval(m.timer); });
+      }).catch(function () {
+        if (done) return;
+        finish(false);
+        m.fails = (m.fails || 0) + 1;
+        if (m.fails >= 3) stops(); // the station refuses metadata — stop asking
+      });
     };
     setTimeout(once, 2500);
     m.timer = setInterval(once, 20000);
@@ -6816,17 +7054,24 @@
     renderRows();
   });
 
-  var scrollQueued = false;
+  var scrollQueued = false, lastScrollRange = '';
+  function renderRowsOnScroll() {
+    if (!isListView(state.view)) return;
+    var ids = getList(), range = visibleRange(ids.length);
+    var key = state.view + '|' + state.detail + '|' + range[0] + '|' + range[1] + '|' + ids.length;
+    if (key === lastScrollRange) return; // same rows are already on screen
+    lastScrollRange = key;
+    renderRows();
+  }
   scroller.addEventListener('scroll', function () {
     if (scrollQueued) return;
     scrollQueued = true;
     requestAnimationFrame(function () {
       scrollQueued = false;
       $('topbar').classList.toggle('scrolled', scroller.scrollTop > 40);
-      if (isListView(state.view)) renderRows();
+      renderRowsOnScroll();
     });
   });
-  window.addEventListener('resize', throttle(function () { renderRows(); }, 100));
 
   function playFromRow(i) {
     if (state.view === 'queue') {
@@ -6900,8 +7145,8 @@
     if (e.key === 'Escape' && !$('modalBack').hidden) { e.preventDefault(); closeModal(); return; }
     if (e.key === 'Escape' && !$('ctxMenu').hidden) { closeMenu(); return; }
     if (!$('modalBack').hidden) return;
-    if (tag === 'input' && e.target.type !== 'range') {
-      if (e.key === 'Escape') { e.target.value = ''; e.target.dispatchEvent(new Event('input')); e.target.blur(); }
+    if ((tag === 'input' && e.target.type !== 'range') || tag === 'textarea' || e.target.isContentEditable) {
+      if (e.key === 'Escape' && tag === 'input') { e.target.value = ''; e.target.dispatchEvent(new Event('input')); e.target.blur(); }
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -6926,9 +7171,7 @@
     else if (k === 'e' || k === 'E') toggleEqPanel();
     else if (k === 't' || k === 'T') toggleTheme();
     else if (k === 'Escape') {
-      if (!$('ctxMenu').hidden) closeMenu();
-      else if (!$('modalBack').hidden) closeModal();
-      else if (!$('eqPanel').hidden) toggleEqPanel(false);
+      if (!$('eqPanel').hidden) toggleEqPanel(false);
       else if (car) closeCar();
       else if (state.stage && state.lyricsMode) setLyricsMode(false);
       else if (state.stage) showStage(false);
