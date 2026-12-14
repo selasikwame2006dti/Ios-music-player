@@ -1,7 +1,7 @@
 # Tunebox native builds (Tauri)
 
 Tunebox is still the same plain HTML/CSS/JS app. Tauri wraps it in a native window
-on Linux and Windows, and in an Android WebView on phones.
+on Linux, Windows and macOS, and in an Android WebView on phones.
 
 The only build step is `scripts/build-web.mjs`, which copies the website into
 `dist/` so Tauri can bundle it. There is no bundler and no framework.
@@ -12,38 +12,64 @@ The only build step is `scripts/build-web.mjs`, which copies the website into
 | --- | --- | --- |
 | Linux | `.AppImage` and `.deb` | GitHub Actions, `linux` job |
 | Windows | NSIS `.exe` installer and `.msi` | GitHub Actions, `windows` job |
+| macOS | universal `.dmg` (Apple silicon + Intel) | GitHub Actions, `macos` job |
 | Android | debug-signed `.apk` | GitHub Actions, `android` job |
 
 ## Get the builds
 
-1. Open the repository on GitHub.
-2. Go to **Actions → Build native apps**.
-3. Choose **Run workflow** on `main`.
-4. When it finishes, open the run and download:
-   - `tunebox-linux`
-   - `tunebox-windows`
-   - `tunebox-android`
+The website asks visitors which version they want the first time they open it, and
+links straight to the newest release:
 
-The workflow also runs automatically for tags that start with `v`, for example
-`v1.0.0`.
+<https://github.com/selasikwame2006dti/Ios-music-player/releases/latest>
+
+Those links use fixed file names, so they keep working for every release:
+
+| Platform | File |
+| --- | --- |
+| Linux | `Tunebox-linux-x86_64.AppImage`, `Tunebox-linux-amd64.deb` |
+| Windows | `Tunebox-windows-x64-setup.exe`, `Tunebox-windows-x64.msi` |
+| macOS | `Tunebox-macos-universal.dmg` |
+| Android | `Tunebox-android.apk` |
+
+### Publish a release
+
+The workflow runs on every `v*` tag and only publishes when all four platforms
+built successfully:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Bump `version` in `package.json` and `src-tauri/tauri.conf.json` before the next
+tag. To build without publishing, use **Actions → Build native apps → Run
+workflow**; that run keeps the artifacts on the run page for 30 days.
 
 ### Run on this Linux PC
 
 ```bash
-chmod +x Tunebox_*.AppImage
-./Tunebox_*.AppImage
+chmod +x Tunebox-linux-x86_64.AppImage
+./Tunebox-linux-x86_64.AppImage
 ```
 
 If FUSE is unavailable, run it with:
 
 ```bash
-./Tunebox_*.AppImage --appimage-extract-and-run
+./Tunebox-linux-x86_64.AppImage --appimage-extract-and-run
 ```
 
 Or install the Debian package:
 
 ```bash
-sudo apt install ./tunebox_*.deb
+sudo apt install ./Tunebox-linux-amd64.deb
+```
+
+Without root, the package can be unpacked into your home directory:
+
+```bash
+mkdir -p ~/.local/opt/tunebox
+dpkg-deb -x Tunebox-linux-amd64.deb ~/.local/opt/tunebox
+ln -sfn ~/.local/opt/tunebox/usr/bin/tunebox ~/.local/bin/tunebox
 ```
 
 Linux needs WebKitGTK and GStreamer at runtime. Most desktop distributions
@@ -52,13 +78,20 @@ plugins.
 
 ### Install on Windows
 
-Run the NSIS `.exe` from `tunebox-windows`. It installs for the current user and
-uses the Edge WebView2 runtime, which is present on current Windows versions.
+Run `Tunebox-windows-x64-setup.exe`. It installs for the current user and uses
+the Edge WebView2 runtime, which is present on current Windows versions. The
+installer is unsigned, so SmartScreen shows a "More info → Run anyway" prompt.
+
+### Install on macOS
+
+Open `Tunebox-macos-universal.dmg` and drag Tunebox to Applications. The build is
+signed ad-hoc but not notarised, so the first launch needs **right-click → Open**
+(or System Settings → Privacy & Security → Open Anyway).
 
 ### Install on Android
 
-Copy the APK from `tunebox-android` to the phone and open it. Android will ask
-you to allow installs from that app the first time.
+Copy `Tunebox-android.apk` to the phone and open it. Android will ask you to
+allow installs from that app the first time.
 
 The CI APK is **debug-signed**, which is fine for testing. A Play Store release
 needs a private keystore; see [Android signing](https://v2.tauri.app/distribute/sign/android/)
@@ -103,6 +136,15 @@ Build on Windows with the same `npm install` / `npm run build` commands, or use
 the GitHub Actions artifact. Cross-compiling the installer from Linux is not
 supported by Tauri.
 
+### macOS
+
+Build on a Mac (Xcode command line tools installed):
+
+```bash
+npm install
+npm run tauri -- build --target universal-apple-darwin --bundles dmg
+```
+
 ## Native behaviour
 
 - The service worker is skipped; the app is already local, so offline mode is built in.
@@ -113,10 +155,11 @@ supported by Tauri.
 
 ## Known limitations
 
-- Android is the only mobile target. iOS requires a Mac and Apple signing.
+- Android is the only mobile target. iOS requires a Mac and Apple signing, so the
+  website doesn't offer an iPhone download.
 - Background playback on Android may pause when the screen locks; a proper media
   foreground service is not included yet.
 - The Android hardware back button currently closes the activity rather than
   closing an open dialog.
-- CI produces a debug APK and unsigned desktop installers. Code signing and store
-  publishing need your own certificates.
+- macOS and Windows builds are unsigned, and the APK is debug-signed. Code
+  signing and store publishing need your own certificates.

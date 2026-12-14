@@ -31,6 +31,33 @@
   // True inside the Tauri desktop/Android shell (the website stays a normal PWA).
   var IS_TAURI = !!(window.__TAURI_INTERNALS__ || window.__TAURI__);
 
+  // Where the hosted site points people to get a native build. The release
+  // workflow uploads these exact file names, so the links stay stable.
+  var RELEASES = 'https://github.com/selasikwame2006dti/Ios-music-player/releases/latest/download/';
+  var ICON_ANDROID = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 9h12v10a2 2 0 0 1-2 2h-1v2a1.2 1.2 0 0 1-2.4 0v-2H9.4v2A1.2 1.2 0 0 1 7 23v-2H6a2 2 0 0 1-2-2V9m-1 0a1.2 1.2 0 0 1 2.4 0v6a1.2 1.2 0 0 1-2.4 0V9m14 0a1.2 1.2 0 0 1 2.4 0v6a1.2 1.2 0 0 1-2.4 0V9M8.4 3.2 7.5 1.6a.5.5 0 0 1 .9-.5l.9 1.6a6 6 0 0 1 5.4 0l.9-1.6a.5.5 0 1 1 .9.5l-.9 1.6A5 5 0 0 1 18 7H6a5 5 0 0 1 2.4-3.8M9 5.4a.7.7 0 1 0 0-1.4.7.7 0 0 0 0 1.4m6 0a.7.7 0 1 0 0-1.4.7.7 0 0 0 0 1.4"/></svg>';
+  var ICON_APPLE = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.4 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.9-1.4-.1-2.8.9-3.5.9-.7 0-1.8-.9-3-.8-1.5 0-2.9.9-3.7 2.2-1.6 2.7-.4 6.8 1.1 9 .7 1.1 1.6 2.3 2.8 2.2 1.1 0 1.5-.7 2.9-.7s1.7.7 2.9.7 1.9-1.1 2.7-2.1c.8-1.2 1.1-2.3 1.2-2.4-.1 0-2.2-.9-2.2-3.4M14.1 5.6c.6-.8 1-1.8.9-2.9-.9 0-2 .6-2.6 1.4-.6.7-1.1 1.8-.9 2.8 1 .1 2-.5 2.6-1.3"/></svg>';
+  var ICON_LINUX = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2c-2.2 0-3.4 1.9-3.3 4.2 0 .6-.1 1.2-.1 1.7-.6 1-1.6 1.8-2.2 3-.8 1.6-.6 2.7-1.1 4-.3.9-.9 1.5-.9 2.2 0 .8 1.2 1.3 1.8 2.1.5.7.6 1.6 1.6 2.1 1.3.6 3.4.3 4.2.3s2.9.3 4.2-.3c1-.5 1.1-1.4 1.6-2.1.6-.8 1.8-1.3 1.8-2.1 0-.7-.6-1.3-.9-2.2-.5-1.3-.3-2.4-1.1-4-.6-1.2-1.6-2-2.2-3 0-.5-.1-1.1-.1-1.7C15.4 3.9 14.2 2 12 2m-1.5 3.2c.4 0 .7.4.7.9s-.3.9-.7.9-.7-.4-.7-.9.3-.9.7-.9m3 0c.4 0 .7.4.7.9s-.3.9-.7.9-.7-.4-.7-.9.3-.9.7-.9M12 7.6c.9 0 2 .5 2 1s-.9.8-2 .8-2-.3-2-.8.9-1 2-1m-1.6 9.1c-.6 0-1.1-.5-1.4-1.1-.2-.4.1-.6.5-.5.4.1.7.4 1.4.4s1-.3 1.4-.4c.4-.1.7.1.5.5-.3.6-.8 1.1-1.4 1.1l-1 .2z"/></svg>';
+  var ICON_WINDOWS = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 5.2 10.4 4v7.4H3V5.2m8.6-1.4L21 2.3v9.1h-9.4V3.8M3 12.6h7.4V20L3 18.8v-6.2m8.6 0H21v9.1l-9.4-1.5v-7.6"/></svg>';
+
+  // Native builds we publish, with the file name each one lands on.
+  var BUILDS = [
+    { key: 'android', name: 'Android', note: 'APK for phones &amp; tablets', icon: ICON_ANDROID, file: 'Tunebox-android.apk' },
+    { key: 'mac', name: 'macOS', note: 'Apple silicon &amp; Intel', icon: ICON_APPLE, file: 'Tunebox-macos-universal.dmg' },
+    { key: 'windows', name: 'Windows', note: 'Installer for Windows 10/11', icon: ICON_WINDOWS, file: 'Tunebox-windows-x64-setup.exe' },
+    { key: 'linux', name: 'Linux', note: 'AppImage for most distros', icon: ICON_LINUX, file: 'Tunebox-linux-x86_64.AppImage' }
+  ];
+
+  // Which build suits the browser we're running in ('' when we can't tell).
+  function deviceBuild() {
+    var ua = navigator.userAgent;
+    if (/Android/i.test(ua)) return 'android';
+    if (/CrOS/i.test(ua)) return 'android';
+    if (/Windows/i.test(ua)) return 'windows';
+    if (!IS_IOS && /Mac OS X|Macintosh/i.test(ua)) return 'mac';
+    if (/Linux|X11/i.test(ua)) return 'linux';
+    return '';
+  }
+
   var ICON_NOTE = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3z"/></svg>';
   var ICON_PLAY = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.1v13.8a1 1 0 0 0 1.5.8l10.8-6.9a1 1 0 0 0 0-1.6L9.5 4.3A1 1 0 0 0 8 5.1"/></svg>';
   var ICON_PAUSE = '<svg viewBox="0 0 24 24"><rect fill="currentColor" x="6" y="5" width="4" height="14" rx="1"/><rect fill="currentColor" x="14" y="5" width="4" height="14" rx="1"/></svg>';
@@ -3169,6 +3196,8 @@
         sRow('Backup', 'Save or restore playlists, favourites, stats and edits as a file.', sBtn('Export', 'data-action="export"') + ' ' + sBtn('Import', 'data-action="import"')) +
         sRow('Song-change notifications', 'Shows the new song when Tunebox is in the background.' + (('Notification' in window) ? '' : ' (Not supported here.)'), sSwitch('notify')) +
         sRow('Sound effects engine', 'Powers the equalizer, reverb and crossfades. Turn off if music stops when your phone locks. Takes effect after reopening.' + (IS_IOS ? ' (Always off on iPhone/iPad.)' : ''), sSwitch('webAudio')) +
+        sRow('Get the native app', IS_TAURI ? 'This is the native app — nothing else to install.' : 'Android, macOS, Windows or Linux. Opens like a normal app and works offline.',
+          IS_TAURI ? '' : sBtn('Download', 'data-action="get-app"', true)) +
         sRow('Install app', IS_TAURI ? 'This is the native app — it already opens like a normal app.' : (isStandalone() ? 'Installed — open it from your Dock or Launchpad.' : 'Opens in its own window, like a Mac app.'),
           (IS_TAURI || isStandalone()) ? '' : sBtn('Install', 'data-action="install"', true)) +
         sRow('Keyboard shortcuts', 'Space play · ←/→ seek · Shift+←/→ skip · ↑/↓ volume · / search · S shuffle · R repeat · M mute · L favourite · E equalizer · D DJ · F now playing · I up next · T theme · , settings', '', 'wide')) +
@@ -3242,6 +3271,8 @@
       $('importInput').click();
     } else if (act === 'install') {
       installApp();
+    } else if (act === 'get-app') {
+      openGetApp();
     }
   });
   $('settingsView').addEventListener('input', function (e) {
@@ -3479,6 +3510,53 @@
         m.querySelector('#askOk').addEventListener('click', done);
         m.querySelector('#askInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') done(); });
       });
+  }
+
+  /* ---------------- getting the native app ---------------- */
+  function openGetApp(highlight) {
+    var cur = highlight || deviceBuild();
+    var opts = BUILDS.map(function (b) {
+      var mine = b.key === cur;
+      return '<a class="getapp-opt' + (mine ? ' on' : '') + '" href="' + RELEASES + b.file + '"' +
+        ' target="_blank" rel="noopener noreferrer" data-build="' + b.key + '">' +
+        '<span class="getapp-ico">' + b.icon + '</span>' +
+        '<span class="getapp-txt"><b>' + b.name + '</b><i>' + b.note + '</i></span>' +
+        (mine ? '<span class="getapp-tag">this device</span>' : '') +
+        '</a>';
+    }).join('');
+    openModal('<h3>Get Tunebox for your ' + (IS_PHONE ? 'phone' : 'computer') + '</h3>' +
+      '<p class="modal-sub">The website works on its own, but the installed app opens like a normal app, keeps your music in one place and starts faster.</p>' +
+      '<div class="getapp-list">' + opts + '</div>' +
+      '<p class="getapp-note">Android downloads an APK (allow “install unknown apps” when your phone asks). The desktop builds aren’t code-signed yet, so your system may ask you to confirm before opening.</p>' +
+      '<div class="modal-actions"><button class="btn" data-close>Just use the browser</button></div>',
+      function (m) {
+        Array.prototype.forEach.call(m.querySelectorAll('.getapp-opt'), function (a) {
+          a.addEventListener('click', function () {
+            toast('Downloading Tunebox for ' + a.getAttribute('data-build'), 2600);
+            closeModal();
+          });
+        });
+      }, 'wide');
+  }
+  // Offer the download once per device; returns true when the dialog opened.
+  function maybeOfferGetApp() {
+    if (IS_TAURI || IS_IOS) return false;   // already the app / no build for iPhone or iPad
+    if (settings.getAppSeen) return false;
+    if (/[#&?](join|sync|shared|party)=/.test(location.href)) return false;
+    if (!$('modalBack').hidden || remotePeer) return false;
+    settings.getAppSeen = true;
+    saveSettings();
+    openGetApp();
+    return true;
+  }
+  // Run fn once the modal is out of the way (used to chain the tour after it).
+  function afterModalGone(fn) {
+    var tries = 0;
+    var iv = setInterval(function () {
+      if (!$('modalBack').hidden && ++tries < 150) return;
+      clearInterval(iv);
+      if ($('modalBack').hidden) fn();
+    }, 400);
   }
 
   /* ---------------- context menu ---------------- */
@@ -7258,7 +7336,11 @@
   receiveJoin();
   window.addEventListener('hashchange', receiveJoin);
   applySeekStyle();
-  setTimeout(maybeOfferTour, 1200);
+  // Offer the native download first; the welcome tour follows once that's answered.
+  setTimeout(function () {
+    if (maybeOfferGetApp()) afterModalGone(function () { setTimeout(maybeOfferTour, 350); });
+    else maybeOfferTour();
+  }, 1200);
 
   // exposed for debugging in the console
   window.Tunebox = {

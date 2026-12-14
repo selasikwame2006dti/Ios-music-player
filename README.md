@@ -143,7 +143,7 @@ Choose in **Settings → Appearance → Progress bar**:
 
 ## Windows, Android, iPhone
 
-- **Native app (Linux, Windows, Android):** Tunebox also ships as a Tauri app. Download the Linux AppImage/`.deb`, the Windows installer, or the Android APK from **Actions → Build native apps**; see [NATIVE.md](NATIVE.md) for build and install details. It uses the same library UI, DJ and equalizer, with no browser needed.
+- **Native app (Linux, Windows, macOS, Android):** Tunebox also ships as a Tauri app, and the hosted site offers the right download the first time you visit. Grab the Linux AppImage/`.deb`, the Windows installer, the macOS `.dmg`, or the Android APK from the [latest release](https://github.com/selasikwame2006dti/Ios-music-player/releases/latest); see [NATIVE.md](NATIVE.md) for build and install details. It uses the same library UI, DJ and equalizer, with no browser needed.
 - **Windows:** use Chrome or Edge, and click **Install app** in the sidebar. Tunebox then appears in the Start menu and taskbar. Once it's installed, you can right-click a song in File Explorer and choose **Open with → Tunebox**. The Windows media keys and volume overlay work.
 - **Android:** open the link in Chrome and choose **Install app** (or **Add to Home screen**). Pick songs with **Choose songs**. Music keeps playing when you lock the screen, with controls in the notification shade and on the lock screen. If music ever stops when the phone locks, turn off **Settings → App → Sound effects engine**.
 - **iPhone / iPad:** in Safari, tap Share → **Add to Home Screen**. The equalizer, reverb and crossfades aren't available there, because Safari on iPhone doesn't allow them.
