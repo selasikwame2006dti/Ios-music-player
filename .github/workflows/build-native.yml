@@ -189,16 +189,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          cp artifacts/tunebox-linux/*.AppImage out/Tunebox-linux-x86_64.AppImage
-          cp artifacts/tunebox-linux/*.deb      out/Tunebox-linux-amd64.deb
-          cp artifacts/tunebox-windows/*.exe    out/Tunebox-windows-x64-setup.exe
-          cp artifacts/tunebox-windows/*.msi    out/Tunebox-windows-x64.msi
-          cp artifacts/tunebox-macos/*.dmg      out/Tunebox-macos-universal.dmg
-          apk=$(find artifacts/tunebox-android -name '*universal*.apk' | head -1)
-          [ -n "$apk" ] || apk=$(find artifacts/tunebox-android -name '*arm64*.apk' | head -1)
-          [ -n "$apk" ] || apk=$(find artifacts/tunebox-android -name '*.apk' | sort | head -1)
-          test -n "$apk"
-          cp "$apk" out/Tunebox-android.apk
+          # Artifacts keep their bundle sub-folders (appimage/, nsis/, ...), so search by name.
+          cp_one() {
+            local f
+            f=$(find "artifacts/$1" -type f -name "$2" | sort | head -1)
+            if [ -z "$f" ]; then echo "no $2 in artifacts/$1" >&2; return 1; fi
+            cp "$f" "out/$3"
+          }
+          cp_one tunebox-linux   '*.AppImage' 'Tunebox-linux-x86_64.AppImage'
+          cp_one tunebox-linux   '*.deb'      'Tunebox-linux-amd64.deb'
+          cp_one tunebox-windows '*.exe'      'Tunebox-windows-x64-setup.exe'
+          cp_one tunebox-windows '*.msi'      'Tunebox-windows-x64.msi'
+          cp_one tunebox-macos   '*.dmg'      'Tunebox-macos-universal.dmg'
+          cp_one tunebox-android '*universal*.apk' 'Tunebox-android.apk' \
+            || cp_one tunebox-android '*arm64*.apk' 'Tunebox-android.apk' \
+            || cp_one tunebox-android '*.apk' 'Tunebox-android.apk'
           ls -lh out
 
       - uses: softprops/action-gh-release@v2
