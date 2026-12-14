@@ -64,8 +64,8 @@ The CI APK is **debug-signed**, which is fine for testing. A Play Store release
 needs a private keystore; see [Android signing](https://v2.tauri.app/distribute/sign/android/)
 before publishing.
 
-The Android manifest enables cleartext HTTP so the many `http://` radio streams
-keep working. Remove that if you only want HTTPS.
+Debug builds allow cleartext HTTP so the many `http://` radio streams keep
+working. Release builds keep Android's default (HTTPS only) until you opt in.
 
 ## Run it locally
 
@@ -88,12 +88,11 @@ npm run build          # bundles in src-tauri/target/release/bundle/
 
 ### Android
 
-Install Android Studio, SDK Platform 35, Build Tools 35 and NDK `27.0.12077973`,
-set `ANDROID_HOME` / `NDK_HOME`, then:
+Install Android Studio, SDK Platform 37.0, Build Tools 37.0.0 and NDK
+`29.0.13846066`, set `ANDROID_HOME` / `NDK_HOME`, then:
 
 ```bash
 npm run android:init
-node scripts/patch-android.mjs
 npm run android:dev          # run on a connected phone/emulator
 npm run android:build        # debug APK
 ```
