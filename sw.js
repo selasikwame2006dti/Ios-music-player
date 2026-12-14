@@ -1,12 +1,12 @@
 /* Tunebox offline support: keeps a copy of the app so it opens with no internet.
    Your music is never cached here — it is always read straight from your own files. */
-var CACHE = 'tunebox-v31';
+var CACHE = 'tunebox-v32';
 var ASSETS = [
   './',
   'index.html',
-  'css/style.css?v=31',
-  'js/app.js?v=31',
-  'js/metadata.js?v=31',
+  'css/style.css?v=32',
+  'js/app.js?v=32',
+  'js/metadata.js?v=32',
   'js/vendor/qrcode.js', 'js/vendor/jsqr.js', 'js/vendor/peerjs.js',
   'icon.svg',
   'icons/icon-192.png',

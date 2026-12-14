@@ -1,0 +1,25 @@
+[package]
+name = "tunebox"
+version = "1.0.0"
+description = "Tunebox — your music, with a smart DJ and equalizer."
+authors = ["selasikwame2006dti"]
+edition = "2021"
+
+[lib]
+# The `_lib` suffix keeps the library name distinct from the binary name on Windows.
+name = "tunebox_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

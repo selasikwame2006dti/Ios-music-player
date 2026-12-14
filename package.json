@@ -1,0 +1,19 @@
+{
+  "name": "tunebox",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Tunebox — your music, with a smart DJ and equalizer.",
+  "scripts": {
+    "build:web": "node scripts/build-web.mjs",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "android:init": "tauri android init",
+    "android:dev": "tauri android dev",
+    "android:build": "tauri android build --apk"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

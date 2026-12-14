@@ -28,6 +28,8 @@
   }
   var IS_ANDROID = /Android/i.test(navigator.userAgent);
   var IS_PHONE = IS_IOS || IS_ANDROID;
+  // True inside the Tauri desktop/Android shell (the website stays a normal PWA).
+  var IS_TAURI = !!(window.__TAURI_INTERNALS__ || window.__TAURI__);
 
   var ICON_NOTE = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3z"/></svg>';
   var ICON_PLAY = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.1v13.8a1 1 0 0 0 1.5.8l10.8-6.9a1 1 0 0 0 0-1.6L9.5 4.3A1 1 0 0 0 8 5.1"/></svg>';
@@ -3074,6 +3076,7 @@
   };
 
   function offlineText() {
+    if (IS_TAURI) return 'Built in — Tunebox opens and plays your music without internet.';
     if (location.protocol === 'file:') return 'You opened Tunebox from a file on your Mac, so it already works without internet.';
     if (offlineReady) return 'Ready — Tunebox will open and play your music even with no internet.';
     if (!('serviceWorker' in navigator)) return 'This browser can’t store Tunebox for offline use. Try Chrome or Safari.';
@@ -3166,8 +3169,8 @@
         sRow('Backup', 'Save or restore playlists, favourites, stats and edits as a file.', sBtn('Export', 'data-action="export"') + ' ' + sBtn('Import', 'data-action="import"')) +
         sRow('Song-change notifications', 'Shows the new song when Tunebox is in the background.' + (('Notification' in window) ? '' : ' (Not supported here.)'), sSwitch('notify')) +
         sRow('Sound effects engine', 'Powers the equalizer, reverb and crossfades. Turn off if music stops when your phone locks. Takes effect after reopening.' + (IS_IOS ? ' (Always off on iPhone/iPad.)' : ''), sSwitch('webAudio')) +
-        sRow('Install app', isStandalone() ? 'Installed — open it from your Dock or Launchpad.' : 'Opens in its own window, like a Mac app.',
-          isStandalone() ? '' : sBtn('Install', 'data-action="install"', true)) +
+        sRow('Install app', IS_TAURI ? 'This is the native app — it already opens like a normal app.' : (isStandalone() ? 'Installed — open it from your Dock or Launchpad.' : 'Opens in its own window, like a Mac app.'),
+          (IS_TAURI || isStandalone()) ? '' : sBtn('Install', 'data-action="install"', true)) +
         sRow('Keyboard shortcuts', 'Space play · ←/→ seek · Shift+←/→ skip · ↑/↓ volume · / search · S shuffle · R repeat · M mute · L favourite · E equalizer · D DJ · F now playing · I up next · T theme · , settings', '', 'wide')) +
 
       '<p class="set-foot">Tunebox · your music stays on your device.</p>';
@@ -3369,6 +3372,7 @@
   /* ------------------------------ offline + install ------------------------------ */
   var deferredPrompt = null, offlineReady = false;
   function isStandalone() {
+    if (IS_TAURI) return true;
     return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
   }
   window.addEventListener('beforeinstallprompt', function (e) {
@@ -3391,7 +3395,18 @@
     deferredPrompt.userChoice.then(function () { deferredPrompt = null; $('btnInstall').hidden = true; });
   }
   $('btnInstall').addEventListener('click', installApp);
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+
+  // A packaged app has no browser chrome, so send external links to the system browser.
+  if (IS_TAURI && window.__TAURI__ && window.__TAURI__.opener) {
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[target="_blank"]') : null;
+      if (!a || !/^https?:/i.test(a.href)) return;
+      e.preventDefault();
+      window.__TAURI__.opener.openUrl(a.href).catch(function () { /* leave the link alone */ });
+    }, true);
+  }
+
+  if (!IS_TAURI && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('sw.js').then(function (reg) {
       offlineReady = !!navigator.serviceWorker.controller;
       reg.addEventListener('updatefound', function () {
@@ -6683,7 +6698,7 @@
       { title: 'Make it yours 🎨', text: 'Light or dark?', controls: function () { return tSeg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], settings.theme || 'auto'); } },
       { title: 'Pick a colour', text: 'The rainbow one takes its colours from each song’s album art.', controls: tSwatches },
       { el: ['.sidebar [data-view="settings"]', '.top-settings'], title: 'Everything else is in Settings', text: 'All of this — and much more — can be changed any time in Settings. You can take this tour again from Settings → Help.' },
-      { title: 'You’re all set 🎶', text: function () { return (hasSongs() ? 'Enjoy your music!' : 'Start by adding your music.') + ' Tip: install Tunebox from your browser menu so it opens like a normal app.'; } }
+      { title: 'You’re all set 🎶', text: function () { return (hasSongs() ? 'Enjoy your music!' : 'Start by adding your music.') + (IS_TAURI ? ' Your music stays on this device.' : ' Tip: install Tunebox from your browser menu so it opens like a normal app.'); } }
     ],
     player: [
       { title: 'The full-screen player', text: 'Here’s what everything does on the big player.', before: function () { if (state.current || radio.on) showStage(true); } },
