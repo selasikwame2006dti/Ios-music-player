@@ -26,11 +26,12 @@ if (gradle === before && !/manifestPlaceholders\["usesCleartextTraffic"\]\s*=\s*
 }
 
 // 2. Add the release signing config.
+// The generated template already imports java.util.Properties; only add what is missing.
+if (!/import java\.util\.Properties/.test(gradle)) {
+  gradle = gradle.replace(/^(import [^\n]+\n)/m, 'import java.util.Properties\n$1');
+}
 if (!/import java\.io\.FileInputStream/.test(gradle)) {
-  gradle = gradle.replace(
-    /^(import [^\n]+\n)/m,
-    'import java.io.FileInputStream\nimport java.util.Properties\n$1'
-  );
+  gradle = gradle.replace(/^(import [^\n]+\n)/m, 'import java.io.FileInputStream\n$1');
 }
 
 if (!/signingConfigs\s*\{/.test(gradle)) {
