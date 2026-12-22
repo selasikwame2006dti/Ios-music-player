@@ -4170,9 +4170,9 @@
       if (!waiting.length || !n) return;
       $('reopenText').innerHTML = plural(n, 'song') + ' from <b>' + waiting.map(esc).join('</b>, <b>') + '</b> need the folder picked again — your phone only lets Tunebox read it while it’s open.';
       $('reopenBanner').setAttribute('data-root', waiting[0]);
-      $('btnReopen').textContent = 'Pick folder';
+      $('btnReopen').textContent = PICK_SONGS_ONLY ? 'Add songs' : 'Pick folder';
       $('reopenBanner').hidden = false;
-      $('btnReopen').onclick = function () { $('dirInput').click(); };
+      $('btnReopen').onclick = function () { if (PICK_SONGS_ONLY) $('fileInput').click(); else $('dirInput').click(); };
       $('btnForget').onclick = function () {
         lsSet('tunebox.picked', lsGet('tunebox.picked', []).filter(function (r) { return waiting.indexOf(r) < 0; }));
         $('reopenBanner').hidden = true;
@@ -6753,7 +6753,7 @@
     app: [
       { title: 'Welcome to Tunebox 👋', text: function () { return 'Tunebox plays the music saved on your ' + (IS_PHONE ? 'phone' : 'computer') + ' — no account, no uploads, and it works offline. Let’s look around: on some steps you’ll try things yourself.'; } },
       { el: ['#btnEmptyOpen', '.sidebar [data-cmd="open-folder"]'], when: function () { return !hasSongs(); }, try: true, wait: hasSongs, next: 'Skip for now',
-        title: 'Add your music', text: TAP + ' the highlighted button and pick the folder where your songs are' + (IS_IOS ? ' (or pick songs in the Files app)' : '') + '. Nothing is uploaded. I’ll wait — the tour carries on when your songs appear.' },
+        title: 'Add your music', text: TAP + ' the highlighted button and pick the songs where they are stored' + (IS_IOS ? ' in the Files app' : PICK_SONGS_ONLY ? ' — open Music or Download and select several at once' : '') + '. Nothing is uploaded. I’ll wait — the tour carries on when your songs appear.' },
       { el: ['#search', '#search2'], title: 'Search', text: 'Type a song, artist or album to find it straight away.' },
       { el: ['.sidebar nav', '.tabbar'], title: IS_PHONE ? 'Get around' : 'Your library', text: IS_PHONE ? 'Songs, Browse (albums, artists, playlists, EQ, Connect devices and more), the DJ, your liked songs and Radio.' : 'Songs, albums, artists, favourites, playlists and your listening stats.' },
       { el: ['#songList .row'], when: hasSongs, try: true, wait: playingNow, next: 'Skip',
@@ -6783,7 +6783,7 @@
       { el: ['#modal .browse-list [data-view="playlists"]'], when: browseOpen, title: 'Your library', text: 'Albums, artists, playlists, favourites, Up Next and your listening stats are at the top of Browse.' },
       { el: ['#modal .browse-list [data-cmd="eq"]'], when: browseOpen, title: 'Equalizer & vibes', text: '10-band equalizer, bass boost, and vibes like Slowed + Reverb or Nightcore.' },
       { el: ['#modal .browse-list [data-cmd="sleep"]'], when: browseOpen, title: 'Sleep timer', text: 'Music fades out and stops after the time you choose — or at the end of the song.' },
-      { el: ['#modal .browse-list [data-cmd="rescan"]', '#modal .browse-list [data-cmd="open-folder"]'], when: browseOpen, title: 'Add & update your music', text: 'Add another music folder, or check for new songs after you copy some to your phone.' },
+      { el: ['#modal .browse-list [data-cmd="rescan"]', '#modal .browse-list [data-cmd="open-folder"]'], when: browseOpen, title: 'Add & update your music', text: PICK_SONGS_ONLY ? 'Pick more songs after you copy some to your phone — only new ones are added.' : 'Add another music folder, or check for new songs after you copy some to your phone.' },
       { el: ['#modal .browse-list [data-cmd="car"]'], when: browseOpen, title: 'Car mode', text: 'Huge buttons for driving: swipe to skip, tap the cover to pause.' },
       { el: ['#modal .browse-list [data-cmd="output"]'], when: browseOpen, title: 'Play on… / Cast', text: 'How to play on a speaker or TV.' },
       { el: ['#modal .browse-list [data-view="connect"]'], when: browseOpen, title: 'Connect devices', text: 'Use your phone as a remote for your PC, send songs between devices, or let friends add songs at a party.' },
