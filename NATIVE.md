@@ -13,7 +13,7 @@ The only build step is `scripts/build-web.mjs`, which copies the website into
 | Linux | `.AppImage` and `.deb` | GitHub Actions, `linux` job |
 | Windows | NSIS `.exe` installer and `.msi` | GitHub Actions, `windows` job |
 | macOS | universal `.dmg` (Apple silicon + Intel) | GitHub Actions, `macos` job |
-| Android | debug-signed `.apk` | GitHub Actions, `android` job |
+| Android | arm64 release `.apk` (signed) | GitHub Actions, `android` job |
 
 ## Get the builds
 
@@ -93,12 +93,24 @@ signed ad-hoc but not notarised, so the first launch needs **right-click → Ope
 Copy `Tunebox-android.apk` to the phone and open it. Android will ask you to
 allow installs from that app the first time.
 
-The CI APK is **debug-signed**, which is fine for testing. A Play Store release
-needs a private keystore; see [Android signing](https://v2.tauri.app/distribute/sign/android/)
-before publishing.
+The APK is a **release** build for 64-bit phones (`arm64-v8a`, which covers
+essentially every phone since about 2015). It is stripped, LTO-optimized and
+signed with the project's upload key, so it starts fast and is far smaller than
+a debug build.
 
-Debug builds allow cleartext HTTP so the many `http://` radio streams keep
-working. Release builds keep Android's default (HTTPS only) until you opt in.
+The Android job signs the APK with three GitHub Actions secrets:
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEY_ALIAS` | key alias (for example `upload`) |
+| `ANDROID_KEY_PASSWORD` | keystore/key password |
+| `ANDROID_KEY_BASE64` | the `.p12` / `.jks` keystore, base64-encoded |
+
+`scripts/android-patch.mjs` runs after `tauri android init` and wires those
+secrets into `app/build.gradle.kts` as the release signing config. It also turns
+on cleartext HTTP so the many `http://` radio streams keep working in release
+builds. Keep the keystore private: every future APK must be signed with the same
+key to update an installed copy.
 
 ## Run it locally
 
@@ -127,7 +139,8 @@ Install Android Studio, SDK Platform 37.0, Build Tools 37.0.0 and NDK
 ```bash
 npm run android:init
 npm run android:dev          # run on a connected phone/emulator
-npm run android:build        # debug APK
+npm run android:build        # debug APK (any ABI)
+npm run android:release      # release APK, needs keystore.properties (see above)
 ```
 
 ### Windows
@@ -161,5 +174,5 @@ npm run tauri -- build --target universal-apple-darwin --bundles dmg
   foreground service is not included yet.
 - The Android hardware back button currently closes the activity rather than
   closing an open dialog.
-- macOS and Windows builds are unsigned, and the APK is debug-signed. Code
-  signing and store publishing need your own certificates.
+- macOS and Windows builds are unsigned, and the APK is self-signed for
+  sideloading. Code signing and store publishing need your own certificates.
