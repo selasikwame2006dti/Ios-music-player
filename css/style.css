@@ -22,6 +22,8 @@
   --play-fg: #0b0d13;
   --shadow: 0 24px 60px -14px rgba(0, 0, 0, 0.6);
   --shadow-sm: 0 6px 18px rgba(0, 0, 0, 0.35);
+  --scroll-thumb: rgba(255, 255, 255, 0.16);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.3);
   --ambient-a: 0.42;
   /* colours below are replaced live from the album art by JS ("r, g, b") */
   --tint: 245, 158, 11;
@@ -51,6 +53,8 @@
   --play-fg: #ffffff;
   --shadow: 0 24px 50px -18px rgba(15, 23, 42, 0.3);
   --shadow-sm: 0 4px 14px rgba(15, 23, 42, 0.12);
+  --scroll-thumb: rgba(15, 23, 42, 0.18);
+  --scroll-thumb-hover: rgba(15, 23, 42, 0.32);
   --ambient-a: 0.3;
 }
 @media (prefers-color-scheme: light) {
@@ -71,6 +75,8 @@
     --play-fg: #ffffff;
     --shadow: 0 24px 50px -18px rgba(15, 23, 42, 0.3);
     --shadow-sm: 0 4px 14px rgba(15, 23, 42, 0.12);
+    --scroll-thumb: rgba(15, 23, 42, 0.18);
+    --scroll-thumb-hover: rgba(15, 23, 42, 0.32);
     --ambient-a: 0.3;
   }
 }
@@ -109,6 +115,30 @@ code {
 ::selection { background: rgba(var(--tint), 0.4); }
 .spacer { flex: 1; }
 
+/* ---------- Slim, unobtrusive scrollbars ---------- */
+::-webkit-scrollbar { width: 11px; height: 11px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  min-height: 36px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-corner { background: transparent; }
+@supports not selector(::-webkit-scrollbar) {
+  .sb-scroll, .scroller, .stage-body, .eq-scroll, .lyrics-box, .ctx-menu, .modal, .radio { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+}
+/* Sidebar and equalizer keep their scrollbar hidden until you hover over them */
+.sb-scroll::-webkit-scrollbar-thumb, .eq-scroll::-webkit-scrollbar-thumb, .stage-body::-webkit-scrollbar-thumb { background: transparent; }
+.sidebar:hover .sb-scroll::-webkit-scrollbar-thumb, .stage:hover .stage-body::-webkit-scrollbar-thumb, .eq-panel:hover .eq-scroll::-webkit-scrollbar-thumb { background: var(--scroll-thumb); }
+.sb-scroll::-webkit-scrollbar-thumb:hover, .eq-scroll::-webkit-scrollbar-thumb:hover, .stage-body::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); border: 2px solid transparent; background-clip: padding-box; }
+
 /* ---------- Ambient colour mesh (gradients only — no blur filter) ---------- */
 .ambient {
   position: fixed;
@@ -136,16 +166,18 @@ code {
 
 /* ================= Layout ================= */
 .app {
+  --sb-w: 228px;
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 228px minmax(0, 1fr) 320px;
+  grid-template-columns: var(--sb-w) minmax(0, 1fr) 320px;
   grid-template-rows: minmax(0, 1fr) auto auto;
   grid-gap: var(--gap);
   height: 100vh;
   height: 100dvh;
   padding: var(--gap);
 }
+.app.sb-collapsed { --sb-w: 64px; }
 .sidebar { grid-column: 1; grid-row: 1; }
 .main { grid-column: 2; grid-row: 1; }
 .stage { grid-column: 3; grid-row: 1; }
@@ -157,9 +189,18 @@ code {
   border-radius: var(--radius);
   display: flex;
   flex-direction: column;
-  padding: 16px 10px 12px;
-  overflow-y: auto;
+  padding: 14px 10px 12px;
+  overflow: hidden;
   min-height: 0;
+}
+.sb-head { flex: none; }
+.sb-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  margin: 0 -6px;
+  padding: 0 6px 8px;
 }
 .brand {
   display: flex;
@@ -167,8 +208,36 @@ code {
   font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  padding: 0 8px 14px;
+  padding: 0 4px 12px;
 }
+.brand-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-toggle { color: var(--text-3); margin-left: 4px; }
+.sb-toggle:hover { color: var(--text); }
+.sb-toggle svg { -webkit-transition: -webkit-transform 0.18s ease; transition: transform 0.18s ease; }
+.app.sb-collapsed .brand { flex-direction: column; padding: 0 0 10px; }
+.app.sb-collapsed .logo { margin-right: 0; margin-bottom: 6px; }
+.app.sb-collapsed .brand-name,
+.app.sb-collapsed .side-search,
+.app.sb-collapsed .sb-title,
+.app.sb-collapsed #playlistNav,
+.app.sb-collapsed #folderList,
+.app.sb-collapsed #noFolders,
+.app.sb-collapsed .sb-empty,
+.app.sb-collapsed .nav-item.subtle,
+.app.sb-collapsed .count,
+.app.sb-collapsed .nav-item span { display: none !important; }
+.app.sb-collapsed .sb-scroll { margin: 0 -2px; padding: 2px; }
+.app.sb-collapsed .nav-item { justify-content: center; padding: 9px 0; margin-bottom: 2px; }
+.app.sb-collapsed .nav-item svg { margin-right: 0; width: 18px; height: 18px; }
+.app.sb-collapsed .nav-item.dj-nav { margin-top: 8px; }
+.app.sb-collapsed .sb-toggle { margin-left: 0; }
+.app.sb-collapsed .sb-toggle svg { -webkit-transform: rotate(180deg); transform: rotate(180deg); }
+.app.sb-collapsed .sb-foot { padding: 10px 0 0; align-items: center; }
+.app.sb-collapsed .sb-foot-row { justify-content: center; }
+.app.sb-collapsed .sb-foot-row .spacer,
+.app.sb-collapsed #scanStatus,
+.app.sb-collapsed #btnClear,
+.app.sb-collapsed .install-pill { display: none !important; }
 .logo {
   width: 26px; height: 26px;
   border-radius: 8px;
@@ -272,10 +341,11 @@ code {
   flex: none;
 }
 .sb-foot {
-  margin-top: auto;
+  flex: none;
+  margin-top: 0;
   display: flex;
   align-items: center;
-  padding: 12px 6px 0 10px;
+  padding: 10px 6px 0 10px;
   font-size: 11px;
   color: var(--text-3);
   min-height: 1.4em;
@@ -424,9 +494,6 @@ code {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
 }
-.scroller::-webkit-scrollbar { width: 8px; }
-.scroller::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
-
 .banner {
   display: flex;
   align-items: center;
@@ -1013,7 +1080,7 @@ button:focus-visible { outline: 2px solid rgba(var(--tint), 0.7); outline-offset
 /* ================= Responsive ================= */
 /* Medium: hide the Now Playing panel, show the bottom player */
 @media (max-width: 1099px) {
-  .app { grid-template-columns: 210px minmax(0, 1fr); }
+  .app { --sb-w: 210px; grid-template-columns: var(--sb-w) minmax(0, 1fr); }
   .stage { display: none; }
   .player { display: grid; }
   .eq-panel { top: auto; bottom: 100px; right: 20px; }
@@ -1225,8 +1292,24 @@ button:focus-visible { outline: 2px solid rgba(var(--tint), 0.7); outline-offset
 }
 @-webkit-keyframes popIn { from { opacity: 0; -webkit-transform: translateY(-6px); } }
 @keyframes popIn { from { opacity: 0; transform: translateY(-6px); } }
-.eq-head { display: flex; align-items: center; font-weight: 600; font-size: 13px; margin-bottom: 12px; flex: none; }
+.eq-head { display: flex; align-items: center; font-weight: 600; font-size: 13px; margin-bottom: 12px; flex: none; -webkit-user-select: none; user-select: none; }
+.eq-title { cursor: pointer; }
+.eq-mini-sum { font-size: 11px; font-weight: 500; color: var(--text-3); margin-left: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eq-head .icon-btn { margin-left: 2px; }
+.eq-head .link-btn { margin-right: 2px; }
+.eq-minimized .eq-head { margin-bottom: 0; }
+.eq-minimized .eq-scroll { display: none; }
+.eq-minimized #eqReset { display: none; }
+.eq-minimized #eqMin svg { -webkit-transform: rotate(180deg); transform: rotate(180deg); }
+.eq-panel.eq-minimized {
+  width: auto;
+  min-width: 232px;
+  padding: 9px 10px 9px 14px;
+  border-radius: 14px;
+}
 .eq-scroll { overflow-y: auto; min-height: 0; margin: 0 -6px; padding: 0 6px; }
+/* iPhone/iPad Safari only allows playback-rate effects, so hide the controls it cannot run. */
+.ios-limited .eq-hide-ios { display: none !important; }
 .eq-presets { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; grid-gap: 6px; margin-bottom: 14px; }
 .eq-presets button {
   padding: 6px 4px;
@@ -1322,6 +1405,11 @@ button:focus-visible { outline: 2px solid rgba(var(--tint), 0.7); outline-offset
     max-height: 84vh;
     border-radius: 20px 20px 0 0;
     padding-bottom: calc(12px + var(--sab));
+  }
+  .eq-panel.eq-minimized {
+    min-width: 0;
+    padding: 9px 10px calc(9px + var(--sab)) 14px;
+    border-radius: 16px 16px 0 0;
   }
   .eq-presets { grid-template-columns: 1fr 1fr 1fr; }
   .eq-band { width: 28px; }

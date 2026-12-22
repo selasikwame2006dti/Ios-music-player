@@ -11,6 +11,7 @@ const dist = join(root, 'dist');
 
 const FILES = [
   'index.html',
+  'widget.html',
   'manifest.webmanifest',
   'sw.js',
   'icon.svg',

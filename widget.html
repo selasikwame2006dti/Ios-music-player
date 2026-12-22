@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tunebox Mini</title>
+<link rel="stylesheet" href="css/widget.css">
+</head>
+<body>
+<main class="mini" id="mini" aria-label="Tunebox mini player">
+  <div class="mini-art" id="miniArt">
+    <img id="miniArtImg" alt="" draggable="false" hidden>
+    <span id="miniArtPh">♪</span>
+  </div>
+  <div class="mini-main">
+    <div class="mini-top" id="miniTop">
+      <div class="mini-meta">
+        <div class="mini-title" id="miniTitle">Tunebox</div>
+        <div class="mini-artist" id="miniArtist">Not playing</div>
+      </div>
+      <button class="mini-icon mini-close" id="miniClose" title="Hide mini player" aria-label="Hide mini player">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg>
+      </button>
+    </div>
+    <div class="mini-progress" id="miniProgress" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <i id="miniFill"></i>
+    </div>
+    <div class="mini-controls">
+      <button class="mini-icon" id="miniPrev" title="Previous" aria-label="Previous">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 5h2v14H6zm3.5 7 9.5 7V5z"/></svg>
+      </button>
+      <button class="mini-icon mini-play" id="miniPlay" title="Play" aria-label="Play">
+        <svg class="ic-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.1v13.8a1 1 0 0 0 1.5.8l10.8-6.9a1 1 0 0 0 0-1.6L9.5 4.3A1 1 0 0 0 8 5.1"/></svg>
+        <svg class="ic-pause" viewBox="0 0 24 24"><rect fill="currentColor" x="6" y="5" width="4" height="14" rx="1"/><rect fill="currentColor" x="14" y="5" width="4" height="14" rx="1"/></svg>
+      </button>
+      <button class="mini-icon" id="miniNext" title="Next" aria-label="Next">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 5h2v14h-2zM5 5v14l9.5-7z"/></svg>
+      </button>
+      <span class="mini-time" id="miniTime">0:00</span>
+      <span class="mini-spacer"></span>
+      <button class="mini-icon mini-open" id="miniOpen" title="Open Tunebox" aria-label="Open Tunebox">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 5h6v2H7v10h10v-4h2v6H5zm9 0h5v5h-2V8.4l-6.3 6.3-1.4-1.4L15.6 7H14z"/></svg>
+      </button>
+    </div>
+  </div>
+</main>
+<script src="js/widget.js"></script>
+</body>
+</html>

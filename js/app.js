@@ -1434,7 +1434,11 @@
   function setPlayingClass() {
     var on = radio.on ? radioPlaying() : !audio.paused;
     document.body.classList.toggle('is-playing', on);
-    if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = on ? 'playing' : 'paused'; } catch (e) { /* ignore */ } }
+    if ('mediaSession' in navigator) {
+      try { navigator.mediaSession.playbackState = on ? 'playing' : 'paused'; } catch (e) { /* ignore */ }
+      if (on) registerMediaSession();
+    }
+    syncWidget(true);
     startViz();
   }
 
@@ -1456,6 +1460,7 @@
     d.addEventListener('playing', function () {
       if (this !== audio) return;
       errorStreak = 0;
+      registerMediaSession();
       if (ac && ac.state === 'suspended') ac.resume();
       ensureAudible();
     });
@@ -1654,6 +1659,7 @@
       lastPosState = nowMs;
       try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(audio.currentTime, d), playbackRate: audio.playbackRate }); } catch (e) { /* ignore */ }
     }
+    syncWidget();
   }
 
   function updateVolume() {
@@ -1682,7 +1688,7 @@
 
     var arts = [$('npArt'), $('stArt'), $('npvArt')];
     arts.forEach(function (el) { el.setAttribute('data-k', t ? t.albumKey : ''); });
-    if (!t) { arts.forEach(function (el) { el.innerHTML = ''; }); updateTime(); return; }
+    if (!t) { arts.forEach(function (el) { el.innerHTML = ''; }); updateTime(); syncWidget(true); return; }
     arts.forEach(function (el) { paintCover(el, t, t.album); });
 
     var ms = 'mediaSession' in navigator ? navigator.mediaSession : null;
@@ -1693,15 +1699,16 @@
       try { ms.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album, artwork: [{ src: art, sizes: '512x512', type: 'image/jpeg' }] }); } catch (e) { /* ignore */ }
     });
     if (!(state.view === 'album' || state.view === 'artist')) applyViewTint();
+    syncWidget(true);
   }
 
   // lock screens and notification shades can't always read blob: links, so hand them a small JPEG
-  function coverForSession(url) {
+  function coverForSession(url, size) {
     return new Promise(function (res) {
       var img = new Image();
       img.onload = function () {
         try {
-          var cv = document.createElement('canvas'), n = Math.min(512, Math.max(img.naturalWidth, 96));
+          var cv = document.createElement('canvas'), max = size || 512, n = Math.min(max, Math.max(img.naturalWidth, 96));
           cv.width = cv.height = n;
           cv.getContext('2d').drawImage(img, 0, 0, n, n);
           res(cv.toDataURL('image/jpeg', 0.85));
@@ -1839,12 +1846,14 @@
         if (b.type === 'peaking') n.Q.value = 1.4;
         return n;
       });
-      // optional "smooth out loudness" compressor between the boost and the EQ
-      leveller = ac.createDynamicsCompressor();
-      leveller.threshold.value = -26; leveller.knee.value = 14; leveller.ratio.value = 3.5;
-      leveller.attack.value = 0.01; leveller.release.value = 0.35;
+      // optional "smooth out loudness" gentle compression between the boost and the EQ.
+      // A WaveShaper curve is used instead of DynamicsCompressorNode because browsers add a
+      // hidden, automatic make-up gain to that node, which made profiles louder even at flat EQ.
+      leveller = ac.createWaveShaper();
+      leveller.curve = compCurve(-18, 2.5, 12);
+      leveller.oversample = 'none';
       levelMakeup = ac.createGain();
-      levelMakeup.gain.value = 1.7;
+      levelMakeup.gain.value = 1;
       leveller.connect(levelMakeup);
       levelMakeup.connect(eqNodes[0]);
       var node = eqNodes[0];
@@ -1860,13 +1869,11 @@
       eqOut = node;
       node.connect(dryNode);
       convNode.connect(wetNode);
-      // a limiter catches peaks, so big EQ boosts get loud without crackling
-      limiter = ac.createDynamicsCompressor();
-      limiter.threshold.value = -2.5;
-      limiter.knee.value = 0;
-      limiter.ratio.value = 20;
-      limiter.attack.value = 0.001;
-      limiter.release.value = 0.2;
+      // a soft limiter catches peaks, so big EQ boosts get loud without crackling.
+      // It has a fixed, explicit curve: unity gain below -1 dBFS and a soft ceiling at -0.15 dBFS.
+      limiter = ac.createWaveShaper();
+      limiter.curve = limiterCurve();
+      limiter.oversample = '2x';
       dryNode.connect(limiter);
       wetNode.connect(limiter);
       analyser = ac.createAnalyser();
@@ -1950,7 +1957,40 @@
     off:        { name: 'Off',             desc: 'No extra processing — the song exactly as it was mixed.', off: true, hp: 10, low: [100, 0], mid: [1200, 0], pres: [3200, 0], air: [11000, 0], vb: 0, vbBand: [100, 450], ex: 0, width: 1, comp: 0, gain: 0, lowThr: 0, small: false }
   };
   var enh = null;
-  var COMP_LOOKAHEAD = 0.006; // DynamicsCompressorNode's built-in look-ahead (same in Chrome, Safari and Firefox)
+  var curveCache = {};
+  // Soft-knee compression curve with unity gain below the threshold (no hidden make-up gain).
+  // thrDb is the threshold in dBFS, ratio the compression ratio, kneeDb the knee width in dB.
+  function compCurve(thrDb, ratio, kneeDb) {
+    var key = thrDb + '|' + ratio + '|' + kneeDb;
+    if (curveCache[key]) return curveCache[key];
+    var n = 4096, c = new Float32Array(n), r = Math.max(1, ratio), k = Math.max(0, kneeDb || 0);
+    for (var i = 0; i < n; i++) {
+      var x = i * 2 / (n - 1) - 1, a = Math.abs(x), y;
+      if (a < 1e-7) y = a;
+      else {
+        var L = 20 * Math.log10(a), gr = 0;
+        if (L > thrDb + k / 2) gr = (L - thrDb) * (1 - 1 / r);
+        else if (k > 0 && L > thrDb - k / 2) gr = (1 - 1 / r) * Math.pow(L - thrDb + k / 2, 2) / (2 * k);
+        y = a * Math.pow(10, -gr / 20);
+      }
+      c[i] = x < 0 ? -y : y;
+    }
+    curveCache[key] = c;
+    return c;
+  }
+  // Final safety limiter: perfectly clean (unity) below -1 dBFS, smoothly rounded above it.
+  function limiterCurve() {
+    if (curveCache.limiter) return curveCache.limiter;
+    var n = 8192, c = new Float32Array(n), T = Math.pow(10, -1 / 20), head = 1 - T - 0.015;
+    for (var i = 0; i < n; i++) {
+      var x = i * 2 / (n - 1) - 1, a = Math.abs(x), y;
+      if (a <= T) y = a;
+      else { var u = (a - T) / (1 - T); y = T + head * Math.tanh(1.2 * u) / Math.tanh(1.2); }
+      c[i] = x < 0 ? -y : y;
+    }
+    curveCache.limiter = c;
+    return c;
+  }
   function rectifierCurve() { var n = 4096, c = new Float32Array(n); for (var i = 0; i < n; i++) c[i] = Math.abs(i * 2 / n - 1); return c; }
   function softCurve(drive) { var n = 2048, c = new Float32Array(n); for (var i = 0; i < n; i++) { var x = i * 2 / n - 1; c[i] = Math.tanh(drive * x) / Math.tanh(drive); } return c; }
   function buildEnhancer(c, input) {
@@ -1960,13 +2000,11 @@
     // (2) bass protection: split at 150 Hz (Linkwitz-Riley, sums flat), limit only the lows
     e.xLo1 = bq('lowpass', 150, 0.7071); e.xLo2 = bq('lowpass', 150, 0.7071);
     e.xHi1 = bq('highpass', 150, 0.7071); e.xHi2 = bq('highpass', 150, 0.7071);
-    e.lowLim = c.createDynamicsCompressor();
-    e.lowLim.knee.value = 6; e.lowLim.ratio.value = 10; e.lowLim.attack.value = 0.005; e.lowLim.release.value = 0.18; e.lowLim.threshold.value = 0;
+    e.lowLim = c.createWaveShaper(); e.lowLim.curve = compCurve(0, 1, 0); e.lowLim.oversample = 'none';
     e.split = g(1);
     input.connect(e.xLo1); e.xLo1.connect(e.xLo2); e.xLo2.connect(e.lowLim); e.lowLim.connect(e.split);
-    // the browser's compressor looks 6 ms ahead, so it delays the lows by 6 ms. Delay the highs the same,
-    // or a kick's click / a bass pluck's attack arrives before its body (heard as a tone just before the hit)
-    e.hiDelay = c.createDelay(0.05); e.hiDelay.delayTime.value = COMP_LOOKAHEAD;
+    // The waveshaper is instantaneous, so the highs line up with the lows without a delay.
+    e.hiDelay = c.createDelay(0.05); e.hiDelay.delayTime.value = 0;
     input.connect(e.xHi1); e.xHi1.connect(e.xHi2); e.xHi2.connect(e.hiDelay); e.hiDelay.connect(e.split);
     // tone: profile shape + (1) loudness at low volume
     e.hp = bq('highpass', 15, 0.7);
@@ -1998,12 +2036,11 @@
     e.sum.connect(e.sp);
     e.sp.connect(e.ll, 0); e.sp.connect(e.rl, 0); e.sp.connect(e.rr, 1); e.sp.connect(e.lr, 1);
     e.ll.connect(e.mg, 0, 0); e.lr.connect(e.mg, 0, 0); e.rr.connect(e.mg, 0, 1); e.rl.connect(e.mg, 0, 1);
-    // gentle parallel compression for density
+    // gentle parallel compression for density (fixed curve, no hidden make-up gain)
     e.out = g(1); e.dry = g(1);
-    e.comp = c.createDynamicsCompressor();
-    e.comp.threshold.value = -30; e.comp.knee.value = 12; e.comp.ratio.value = 3; e.comp.attack.value = 0.015; e.comp.release.value = 0.3;
+    e.comp = c.createWaveShaper(); e.comp.curve = compCurve(-30, 3, 12); e.comp.oversample = 'none';
     e.compGain = g(0);
-    e.dryDelay = c.createDelay(0.05); e.dryDelay.delayTime.value = COMP_LOOKAHEAD; // line up with the compressed copy (no comb/echo)
+    e.dryDelay = c.createDelay(0.05); e.dryDelay.delayTime.value = 0; // instantaneous curve, no delay needed
     e.mg.connect(e.dryDelay); e.dryDelay.connect(e.dry); e.dry.connect(e.out);
     e.mg.connect(e.comp); e.comp.connect(e.compGain); e.compGain.connect(e.out);
     e.makeup = g(1);
@@ -2048,7 +2085,8 @@
     set(e.air.frequency, P.air[0]); set(e.air.gain, P.air[1]);
     set(e.lcLow.gain, P.small ? Math.min(2, lcBass * 0.35) : lcBass); // small speakers get the rest as overtones
     set(e.lcHigh.gain, lcTreb);
-    set(e.lowLim.threshold, P.off ? 0 : P.lowThr);
+    var lcKey = P.off ? 'off' : (P.lowThr + '|6');
+    if (e._lowCurveKey !== lcKey) { e._lowCurveKey = lcKey; e.lowLim.curve = P.off ? compCurve(0, 1, 0) : compCurve(P.lowThr, 6, 6); }
     var vbBoost = P.small ? 1 + Math.min(0.4, att * 0.02) : 1;
     set(e.vbGain.gain, P.vb * vbBoost);
     set(e.vb2Gain.gain, P.vb * vbBoost * (P.vb2 || 0));
@@ -2058,7 +2096,7 @@
     var a = (1 + P.width) / 2, b = (1 - P.width) / 2;
     set(e.ll.gain, a); set(e.rr.gain, a); set(e.lr.gain, b); set(e.rl.gain, b);
     set(e.compGain.gain, P.comp * 0.5);
-    set(e.dry.gain, 1 - P.comp * 0.15);
+    set(e.dry.gain, 1 - P.comp * 0.5);
     set(e.makeup.gain, Math.pow(10, P.gain / 20));
     if (e === enh) {
       $$('.sp-chip').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-sp') === (settings.soundProfile || 'auto')); });
@@ -2112,10 +2150,16 @@
     if (!eqNodes) return;
     for (var i = 0; i < eqNodes.length; i++) eqNodes[i].gain.setTargetAtTime(eq[i], ac.currentTime, 0.05);
   }
+  // Boosts make the signal hotter; leave a little automatic headroom so presets don't distort.
+  function autoPreampDb() {
+    var mx = 0;
+    for (var i = 0; i < eq.length; i++) if (eq[i] > mx) mx = eq[i];
+    return -Math.min(9, mx * 0.5);
+  }
   function applyFx() {
     applyRate();
     if (!ac) return;
-    var pre = typeof settings.preamp === 'number' ? settings.preamp : 0;
+    var pre = (typeof settings.preamp === 'number' ? settings.preamp : 0) + autoPreampDb();
     preampNode.gain.setTargetAtTime(Math.pow(10, pre / 20), ac.currentTime, 0.05);
     var r = settings.reverb || 0;
     if (r > 0 && !convOn) { eqOut.connect(convNode); convOn = true; }
@@ -2159,18 +2203,21 @@
     var key = eqPresetKey(), vk = vibeKey();
     $$('#eqPresets button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-eq') === key); });
     $$('#vibes button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-vibe') === vk); });
+    $('eqMiniSum').textContent = (key ? EQ_PRESETS[key].name : 'Custom') + (vk && vk !== 'normal' ? ' · ' + VIBES[vk].name : '');
     var pre = $('eqPreamp'); pre.value = settings.preamp || 0; setFill(pre, -12, 12);
     $('eqPreampVal').textContent = (pre.value > 0 ? '+' : '') + pre.value + ' dB';
     var sp = $('fxSpeed'); sp.value = speed(); setFill(sp, 0.5, 1.5);
     $('fxSpeedVal').textContent = speed().toFixed(2) + '×';
     var rv = $('fxReverb'); rv.value = settings.reverb || 0; setFill(rv, 0, 0.8);
     $('fxReverbVal').textContent = Math.round((settings.reverb || 0) * 100) + '%';
-    $('eqNote').textContent = IS_IOS ? 'On iPhone / iPad only speed works — the browser there doesn’t allow EQ or reverb.' : '';
+    var trim = autoPreampDb();
+    $('eqNote').textContent = IS_IOS ? 'On iPhone / iPad only speed works — the browser there doesn’t allow EQ or reverb.' : (trim < -0.05 ? 'Auto headroom ' + trim.toFixed(1) + ' dB keeps boosted presets from clipping.' : '');
   }
-  function setEq(vals) {
+  var saveEqSoon = debounce(function () { saveSettings(); }, 220);
+  function setEq(vals, lazy) {
     eq = vals.slice();
     settings.eq = eq;
-    saveSettings();
+    if (lazy) saveEqSoon(); else saveSettings();
     applyEq();
     renderEq();
     if (state.view === 'settings') renderSettings();
@@ -2186,11 +2233,24 @@
     if (state.view === 'settings') renderSettings();
     if (k !== 'normal') toast(v.name + ' on', 1300);
   }
+  var eqPanelMin = false;
+  function setEqMinimized(on) {
+    eqPanelMin = !!on;
+    var p = $('eqPanel');
+    p.classList.toggle('eq-minimized', eqPanelMin);
+    var b = $('eqMin');
+    if (b) {
+      b.title = eqPanelMin ? 'Expand equalizer' : 'Minimise equalizer';
+      b.setAttribute('aria-label', b.title);
+      b.setAttribute('aria-expanded', eqPanelMin ? 'false' : 'true');
+    }
+  }
   function toggleEqPanel(force) {
     var p = $('eqPanel');
     var show = typeof force === 'boolean' ? force : p.hidden;
     p.hidden = !show;
     if (show) { ensureAudioGraph(); renderEq(); }
+    setEqMinimized(false);
     $('btnEq').classList.toggle('on', show);
   }
 
@@ -2546,10 +2606,27 @@
 
   /* ---------------- window presets, drawers, inspector ---------------- */
   var shell = $('shell');
+  if (IS_IOS) document.documentElement.classList.add('ios-limited');
   function updateWidthClasses() {
     var w = window.innerWidth;
     shell.classList.toggle('w-split', w < 1100);
     shell.classList.toggle('w-compact', w <= 720);
+    if (isListView(state.view)) renderRowsOnScroll();
+  }
+  function applySidebar() {
+    var on = !!settings.sidebarCollapsed;
+    shell.classList.toggle('sb-collapsed', on);
+    var b = $('btnSidebar');
+    if (b) {
+      b.title = on ? 'Show sidebar' : 'Hide sidebar';
+      b.setAttribute('aria-label', b.title);
+      b.setAttribute('aria-expanded', on ? 'false' : 'true');
+    }
+  }
+  function setSidebarCollapsed(on) {
+    settings.sidebarCollapsed = !!on;
+    saveSettings();
+    applySidebar();
     if (isListView(state.view)) renderRowsOnScroll();
   }
   function closeDrawers() { /* no drawers in this layout */ }
@@ -2602,20 +2679,44 @@
     loadTrack(t, false, last.time);
   }
 
-  if ('mediaSession' in navigator) {
+  // Remote controls (lock screen, headphones, car): iOS only honours handlers set after playback
+  // starts, so this is called again on every 'playing' event. On iOS we also skip the ±10 s seek
+  // handlers, because Safari maps those onto the previous/next buttons of some headsets.
+  function mediaPrev() {
+    if (radio.on) { radioStep(-1); return; }
+    if (!state.current) return;
+    var i = state.qIndex - 1;
+    if (i < 0 && state.repeat === 'all' && state.queue.length) i = state.queue.length - 1;
+    if (i >= 0 && state.queue[i] != null && state.byId.get(state.queue[i])) {
+      state.qIndex = i;
+      loadTrack(state.byId.get(state.queue[i]), !audio.paused);
+      return;
+    }
+    audio.currentTime = 0; lastPosState = 0; updateTime();
+  }
+  function registerMediaSession() {
+    if (!('mediaSession' in navigator)) return;
     var ms = navigator.mediaSession;
     var handlers = {
-      play: function () { if (radio.on) radioPlay(); else play(); }, pause: pause,
-      previoustrack: prev, nexttrack: function () { next(false); },
-      seekbackward: function (d) { audio.currentTime = Math.max(0, audio.currentTime - ((d && d.seekOffset) || 10)); lastPosState = 0; updateTime(); },
-      seekforward: function (d) { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + ((d && d.seekOffset) || 10)); lastPosState = 0; updateTime(); },
+      play: function () { if (radio.on) radioPlay(); else play(); },
+      pause: pause,
+      previoustrack: mediaPrev,
+      nexttrack: function () { next(false); },
       seekto: function (d) { if (d && typeof d.seekTime === 'number') { if (d.fastSeek && audio.fastSeek) audio.fastSeek(d.seekTime); else audio.currentTime = d.seekTime; lastPosState = 0; updateTime(); } },
       stop: function () { pause(); }
     };
+    if (!IS_IOS) {
+      handlers.seekbackward = function (d) { audio.currentTime = Math.max(0, audio.currentTime - ((d && d.seekOffset) || 10)); lastPosState = 0; updateTime(); };
+      handlers.seekforward = function (d) { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + ((d && d.seekOffset) || 10)); lastPosState = 0; updateTime(); };
+    }
     Object.keys(handlers).forEach(function (k) {
       try { ms.setActionHandler(k, handlers[k]); } catch (e) { /* unsupported action */ }
     });
+    if (IS_IOS) {
+      ['seekbackward', 'seekforward'].forEach(function (k) { try { ms.setActionHandler(k, null); } catch (e) { /* unsupported */ } });
+    }
   }
+  registerMediaSession();
 
   /* ------------------------------ opening files ------------------------------ */
 
@@ -3071,7 +3172,7 @@
     blue: [[59, 130, 246], [6, 182, 212]],
     green: [[16, 185, 129], [6, 182, 212]]
   };
-  var DEFAULT_ON = ['viz', 'smoothSkip', 'softPause', 'preservePitch', 'djArtistGap', 'djFavs', 'autoOpen', 'webAudio', 'level', 'watchFolders', 'lyricWords', 'gapless', 'loudnessComp'];
+  var DEFAULT_ON = ['viz', 'smoothSkip', 'softPause', 'preservePitch', 'djArtistGap', 'djFavs', 'autoOpen', 'webAudio', 'level', 'watchFolders', 'lyricWords', 'gapless', 'loudnessComp', 'miniWidget'];
   // these default depending on the device
   var DEVICE_DEFAULTS = { analyze: function () { return !IS_PHONE; }, keepFiles: function () { return IS_PHONE || !hasFSA; } };
   function isOn(key) {
@@ -3210,6 +3311,7 @@
 
       sCard('App', '',
         sRow('Works offline', offlineText(), '') +
+        (IS_TAURI && !IS_PHONE ? sRow('Floating mini player', 'When you minimise Tunebox, a small always-on-top player appears in the corner so you can change songs and control playback.', sSwitch('miniWidget')) : '') +
         sRow('Send to another device', 'Copy playlists, favourites and your sound to your phone or PC with a QR code or link.', sBtn('Send…', 'data-cmd="sync"', true)) +
         sRow('Backup', 'Save or restore playlists, favourites, stats and edits as a file.', sBtn('Export', 'data-action="export"') + ' ' + sBtn('Import', 'data-action="import"')) +
         sRow('Song-change notifications', 'Shows the new song when Tunebox is in the background.' + (('Notification' in window) ? '' : ' (Not supported here.)'), sSwitch('notify')) +
@@ -3240,6 +3342,7 @@
       case 'level': if (state.current) setTrim(active, state.current); break;
       case 'compress': routeLeveller(); break;
       case 'analyze': if (val) scheduleAnalysis(500); break;
+      case 'miniWidget': if (tbWidget && tbWidget.applySetting) tbWidget.applySetting(); break;
       case 'notify':
         if (val && 'Notification' in window && Notification.permission !== 'granted') {
           Notification.requestPermission().then(function (perm) {
@@ -3454,6 +3557,229 @@
       window.__TAURI__.opener.openUrl(a.href).catch(function () { /* leave the link alone */ });
     }, true);
   }
+
+  /* ---------------- desktop floating mini player (Tauri desktop) ---------------- */
+  var tbWidget = null;
+  function syncWidget(force) { if (tbWidget) tbWidget.sync(force); }
+  (function setupMiniWidget() {
+    if (!IS_TAURI || IS_PHONE) return;
+    var TA = window.__TAURI__ || {};
+    var TW = TA.window, TWW = TA.webviewWindow, TE = TA.event;
+    if (!TW || !TWW || !TWW.WebviewWindow || !TE || !TW.getCurrentWindow) return;
+    var mainWin;
+    try { mainWin = TW.getCurrentWindow(); } catch (e) { return; }
+
+    var WW = 372, WH = 88;
+    var widgetWin = null, created = false, failed = false, createdPromise = null;
+    var visible = false, showing = false, dismissed = false;
+    var lastSent = 0, art = '', artFor = '', artWant = '';
+
+    function allowed() { return isOn('miniWidget'); }
+
+    function ensureWidget() {
+      if (widgetWin || created || failed) return;
+      created = true;
+      try {
+        var w = new TWW.WebviewWindow('widget', {
+          url: 'widget.html',
+          title: 'Tunebox Mini',
+          width: WW, height: WH,
+          resizable: false,
+          decorations: false,
+          alwaysOnTop: true,
+          skipTaskbar: true,
+          visible: false,
+          focus: false,
+          shadow: false,
+          maximizable: false,
+          minimizable: false,
+          closable: false,
+          backgroundColor: '#14151d',
+          dragDropEnabled: false
+        });
+        widgetWin = w;
+        createdPromise = new Promise(function (res) {
+          var done = false;
+          function ok() { if (!done) { done = true; res(); } }
+          function bad() {
+            if (done) return;
+            done = true; failed = true; created = false;
+            if (widgetWin === w) widgetWin = null;
+            visible = false;
+            res();
+          }
+          try {
+            var c1 = w.once('tauri://created', ok);
+            if (c1 && c1.catch) c1.catch(function () {});
+            var c2 = w.once('tauri://error', bad);
+            if (c2 && c2.catch) c2.catch(function () {});
+          } catch (e) { ok(); }
+          setTimeout(ok, 1500);
+        });
+      } catch (e) { failed = true; created = false; widgetWin = null; }
+    }
+    async function readyWidget() {
+      ensureWidget();
+      if (createdPromise) { try { await createdPromise; } catch (e) { /* ignore */ } }
+      return widgetWin;
+    }
+
+    function buildPayload() {
+      var playing = document.body.classList.contains('is-playing');
+      var tint = '245, 158, 11';
+      try { tint = getComputedStyle(document.documentElement).getPropertyValue('--tint').trim() || tint; } catch (e) { /* ignore */ }
+      if (radio.on && radio.station) {
+        var s = radio.station, g = radio.song;
+        var rart = (g && g.art) || s.logo || '';
+        return {
+          title: g ? g.title : s.name,
+          artist: g ? (g.artist || s.name) : 'Live radio',
+          album: s.name,
+          playing: playing, radio: true,
+          position: 0, duration: 0,
+          art: rart, artKey: 'r|' + rart,
+          tint: tint
+        };
+      }
+      var t = state.current;
+      if (!t) return { title: 'Tunebox', artist: 'Not playing', album: '', playing: false, radio: false, position: 0, duration: 0, art: '', artKey: '', tint: tint };
+      var artKey = t.id + '|' + t.albumKey;
+      if (artFor !== artKey) {
+        artFor = artKey; art = '';
+        artWant = artKey;
+        var want = artKey, track = t;
+        getCover(track).then(function (c) { return c ? coverForSession(c.url, 96) : null; }).then(function (src) {
+          if (!src || artFor !== want) return;
+          art = src;
+          if (visible) sendState(true);
+        }).catch(function () { /* no cover for the widget */ });
+      }
+      var d = audio.duration || t.duration || 0;
+      return {
+        title: t.title, artist: t.artist, album: t.album,
+        playing: playing, radio: false,
+        position: audio.currentTime || 0,
+        duration: isFinite(d) ? d : 0,
+        art: art, artKey: artKey,
+        tint: tint
+      };
+    }
+
+    function sendState(force) {
+      if (!visible || !widgetWin) return;
+      var now = Date.now();
+      if (!force && now - lastSent < 900) return;
+      lastSent = now;
+      try {
+        var p = TE.emitTo('widget', 'tb-widget:state', buildPayload());
+        if (p && p.catch) p.catch(function () {});
+      } catch (e) { /* widget went away */ }
+    }
+
+    async function placeWidget(w) {
+      try {
+        var mon = null;
+        try { mon = await mainWin.currentMonitor(); } catch (e) { /* try fallbacks */ }
+        if (!mon && TW.currentMonitor) { try { mon = await TW.currentMonitor(); } catch (e) { /* ignore */ } }
+        if (!mon && TW.primaryMonitor) { try { mon = await TW.primaryMonitor(); } catch (e) { /* ignore */ } }
+        if (!mon || !TW.PhysicalPosition) return;
+        var sf = mon.scaleFactor || 1;
+        var wa = mon.workArea || { position: mon.position, size: mon.size };
+        var margin = 18;
+        var x = wa.position.x + wa.size.width - Math.round((WW + margin) * sf);
+        var y = wa.position.y + wa.size.height - Math.round((WH + margin) * sf);
+        await w.setPosition(new TW.PhysicalPosition(Math.round(x), Math.round(y)));
+      } catch (e) { /* keep the default position */ }
+    }
+
+    async function showWidget() {
+      if (showing || visible || !allowed() || failed) return;
+      showing = true;
+      try {
+        var w = await readyWidget();
+        if (!w) return;
+        await placeWidget(w);
+        await w.show();
+        visible = true;
+        dismissed = false;
+        sendState(true);
+        setTimeout(function () { if (visible) sendState(true); }, 500);
+      } catch (e) { visible = false; }
+      finally { showing = false; }
+    }
+    async function hideWidget() {
+      visible = false;
+      if (!widgetWin) return;
+      try { await widgetWin.hide(); } catch (e) { /* already hidden */ }
+    }
+    async function restoreMain() {
+      dismissed = false;
+      try { await mainWin.unminimize(); } catch (e) { /* ignore */ }
+      try { await mainWin.show(); } catch (e) { /* ignore */ }
+      try { await mainWin.setFocus(); } catch (e) { /* ignore */ }
+      hideWidget();
+    }
+    async function checkMinimized() {
+      var min = false;
+      try { min = await mainWin.isMinimized(); } catch (e) { return; }
+      if (min) {
+        if (!dismissed && allowed() && !visible) showWidget();
+      } else {
+        if (dismissed) dismissed = false;
+        if (visible) hideWidget();
+      }
+    }
+
+    function applySetting() {
+      if (!allowed()) { dismissed = true; hideWidget(); }
+      else { dismissed = false; checkMinimized(); }
+    }
+
+    try {
+      ensureWidget();
+      var lp = TE.listen('tb-widget:cmd', function (ev) {
+        var a = ev && ev.payload && ev.payload.action;
+        if (a === 'toggle') toggle();
+        else if (a === 'next') next(false);
+        else if (a === 'prev') prev();
+        else if (a === 'restore') restoreMain();
+        else if (a === 'hide') { dismissed = true; hideWidget(); }
+        else if (a === 'seek') {
+          if (!radio.on && state.current) {
+            var d = audio.duration || state.current.duration || 0;
+            if (d > 0) {
+              var frac = typeof ev.payload.fraction === 'number' ? ev.payload.fraction : null;
+              var pos = frac !== null ? frac * d : +ev.payload.time;
+              if (isFinite(pos)) { audio.currentTime = Math.max(0, Math.min(d, pos)); lastPosState = 0; updateTime(); sendState(true); }
+            }
+          }
+        }
+        else if (a === 'sync') sendState(true);
+      });
+      if (lp && lp.catch) lp.catch(function () {});
+      var lr = TE.listen('tb-widget:ready', function () { sendState(true); });
+      if (lr && lr.catch) lr.catch(function () {});
+      try {
+        var rr = mainWin.onResized(function () { setTimeout(checkMinimized, 150); });
+        if (rr && rr.catch) rr.catch(function () {});
+      } catch (e) { /* ignore */ }
+      try {
+        var rf = mainWin.onFocusChanged(function () { setTimeout(checkMinimized, 150); });
+        if (rf && rf.catch) rf.catch(function () {});
+      } catch (e) { /* ignore */ }
+      try {
+        // The hidden widget keeps the process alive, so remove it when the main window closes.
+        var rc = mainWin.onCloseRequested(function () {
+          if (widgetWin) { try { var dp = widgetWin.destroy(); if (dp && dp.catch) dp.catch(function () {}); } catch (e) { /* ignore */ } }
+        });
+        if (rc && rc.catch) rc.catch(function () {});
+      } catch (e) { /* ignore */ }
+      setInterval(checkMinimized, 700);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) checkMinimized(); });
+    } catch (e) { /* widget support is optional */ }
+
+    tbWidget = { sync: sendState, applySetting: applySetting };
+  })();
 
   if (!IS_TAURI && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('sw.js').then(function (reg) {
@@ -5458,7 +5784,8 @@
     preloaded = null;
   }
   function gaplessTick() {
-    if (!isOn('gapless') || crossfadeSecs() > 0 || fade || seeking || audio.paused || state.repeat === 'one' || (sleep && sleep.mode === 'song')) return;
+    // iPhones/iPads hand off badly between two audio elements (lock-screen controls get confused), so stay on one deck there.
+    if (IS_IOS || !isOn('gapless') || crossfadeSecs() > 0 || fade || seeking || audio.paused || state.repeat === 'one' || (sleep && sleep.mode === 'song')) return;
     var d = audio.duration;
     if (!d || !isFinite(d)) return;
     var left = (d - audio.currentTime) / (audio.playbackRate || 1);
@@ -6318,6 +6645,7 @@
       try { navigator.mediaSession.setPositionState && navigator.mediaSession.setPositionState(); } catch (e) { /* live: no position */ }
     }
     if (state.view === 'radio') renderOnAir();
+    syncWidget(true);
   }
   $('queueList').addEventListener('click', function (e) {
     var b = e.target.closest('[data-radio-i]');
@@ -6817,6 +7145,7 @@
     settings.tourSeen = true;
     saveSettings();
     if (name === 'app' && state.stage) showStage(false);
+    if (name === 'app' && shell.classList.contains('sb-collapsed')) setSidebarCollapsed(false);
     if (name === 'app' && state.view !== 'songs' && hasSongs()) setView('songs');
     tour = { name: name, steps: TOURS[name], i: -1, dir: 1 };
     if (!$('tour')) {
@@ -7086,6 +7415,11 @@
   });
 
   $('eqClose').addEventListener('click', function () { toggleEqPanel(false); });
+  $('eqMin').addEventListener('click', function (e) { e.stopPropagation(); setEqMinimized(!eqPanelMin); });
+  $('eqHead').addEventListener('click', function (e) {
+    if (e.target.closest('button')) return;
+    setEqMinimized(!eqPanelMin);
+  });
   $('eqPresets').addEventListener('click', function (e) {
     var b = e.target.closest('[data-eq]');
     if (b) setEq(EQ_PRESETS[b.getAttribute('data-eq')].v);
@@ -7096,7 +7430,7 @@
     if (i === null) return;
     var v = eq.slice();
     v[+i] = +e.target.value;
-    setEq(v);
+    setEq(v, true);
   });
   $('vibes').addEventListener('click', function (e) {
     var b = e.target.closest('[data-vibe]');
@@ -7104,6 +7438,9 @@
   });
   $('eqReset').addEventListener('click', function () {
     settings.preamp = 0;
+    settings.soundProfile = 'auto';
+    applySoundProfile();
+    renderSoundProfileBox();
     setVibe('normal');
     setEq(EQ_PRESETS.flat.v);
   });
@@ -7133,6 +7470,7 @@
   $('tabLyrics').addEventListener('click', function () { setInspTab('lyrics'); });
   window.addEventListener('resize', throttle(updateWidthClasses, 150));
   $('btnTheme').addEventListener('click', toggleTheme);
+  $('btnSidebar').addEventListener('click', function () { setSidebarCollapsed(!shell.classList.contains('sb-collapsed')); });
 
   var searchTimer;
   ['search', 'search2'].forEach(function (id) { $(id).addEventListener('input', onSearch); });
@@ -7279,7 +7617,7 @@
     else if (k === ',') setView('settings');
     else if (k === 'c' || k === 'C') { if (car) closeCar(); else openCar(); }
     else if (k === 'l' || k === 'L') toggleFav();
-    else if (k === 'e' || k === 'E') toggleEqPanel();
+    else if (k === 'e' || k === 'E') { if (!$('eqPanel').hidden && eqPanelMin) setEqMinimized(false); else toggleEqPanel(); }
     else if (k === 't' || k === 'T') toggleTheme();
     else if (k === 'Escape') {
       if (!$('eqPanel').hidden) toggleEqPanel(false);
@@ -7337,6 +7675,7 @@
 
   updateVolume();
   updateWidthClasses();
+  applySidebar();
   applyLook();
   updateDjUi();
   startViz();

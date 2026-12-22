@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/style.css?v=33">
+<link rel="stylesheet" href="css/style.css?v=34">
 </head>
 <body>
 <div class="ambient" aria-hidden="true"></div>
@@ -22,89 +22,96 @@
 
   <!-- ============ Sidebar ============ -->
   <aside class="sidebar glass" id="sidebar">
-    <div class="brand">
-      <span class="logo"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M9 18.5a3.5 3.5 0 1 1-2-3.16V5.6a1 1 0 0 1 .76-.97l11-2.75A1 1 0 0 1 20 2.85V16.5a3.5 3.5 0 1 1-2-3.16V7.28l-9 2.25z"/></svg></span>
-      <span>Tunebox</span>
+    <div class="sb-head">
+      <div class="brand">
+        <span class="logo"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M9 18.5a3.5 3.5 0 1 1-2-3.16V5.6a1 1 0 0 1 .76-.97l11-2.75A1 1 0 0 1 20 2.85V16.5a3.5 3.5 0 1 1-2-3.16V7.28l-9 2.25z"/></svg></span>
+        <span class="brand-name">Tunebox</span>
+        <button class="icon-btn small sb-toggle" id="btnSidebar" title="Hide sidebar" aria-label="Hide sidebar" aria-expanded="true">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z"/></svg>
+        </button>
+      </div>
+
+      <label class="search side-search">
+        <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9"/></svg>
+        <input id="search" type="search" placeholder="Search library" autocomplete="off" spellcheck="false">
+        <kbd>/</kbd>
+      </label>
     </div>
 
-    <label class="search side-search">
-      <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9"/></svg>
-      <input id="search" type="search" placeholder="Search library" autocomplete="off" spellcheck="false">
-      <kbd>/</kbd>
-    </label>
+    <div class="sb-scroll" id="sbScroll">
+      <div class="sb-title">Library</div>
+      <nav class="nav">
+        <button class="nav-item active" data-view="songs" title="Songs">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3z"/></svg>
+          <span>Songs</span><em class="count" id="countSongs"></em>
+        </button>
+        <button class="nav-item" data-view="albums" title="Albums">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m0 14.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9m0-5.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2"/></svg>
+          <span>Albums</span><em class="count" id="countAlbums"></em>
+        </button>
+        <button class="nav-item" data-view="artists" title="Artists">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9m0 2c-3.3 0-9 1.7-9 5v2h18v-2c0-3.3-5.7-5-9-5"/></svg>
+          <span>Artists</span><em class="count" id="countArtists"></em>
+        </button>
+        <button class="nav-item" data-view="favorites" title="Favourites">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" d="m12 21.4-1.5-1.3C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.5 11.5z"/></svg>
+          <span>Favourites</span><em class="count" id="countFavs"></em>
+        </button>
+        <button class="nav-item" data-view="playlists" title="Playlists">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 5h12v2H3zm0 4h12v2H3zm0 4h8v2H3zm14-4v6.3a3 3 0 1 0 2 2.7V11h3V9z"/></svg>
+          <span>Playlists</span><em class="count" id="countPlaylists"></em>
+        </button>
+        <button class="nav-item" data-view="stats" title="Listening Stats">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 21V10h3v11zm5.5 0V3h3v18zM16 21v-7h3v7z"/></svg>
+          <span>Listening Stats</span>
+        </button>
+        <button class="nav-item" data-view="queue" title="Up Next">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 6h13v2H3zm0 5h13v2H3zm0 5h9v2H3zm15-5v5.3a3 3 0 1 0 2 2.7V13h2v-2z"/></svg>
+          <span>Up Next</span>
+        </button>
+      </nav>
 
-    <div class="sb-title">Library</div>
-    <nav class="nav">
-      <button class="nav-item active" data-view="songs">
-        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3z"/></svg>
-        <span>Songs</span><em class="count" id="countSongs"></em>
+      <div class="sb-title">Play</div>
+      <button class="nav-item dj-nav" data-cmd="dj-start" title="Tunebox DJ">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
+        <span>Tunebox DJ</span><em class="count dj-state">Off</em>
       </button>
-      <button class="nav-item" data-view="albums">
-        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m0 14.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9m0-5.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2"/></svg>
-        <span>Albums</span><em class="count" id="countAlbums"></em>
+      <button class="nav-item" data-view="radio" title="Radio">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 6H8.3l8.3-3.4L15.9 1 3.2 6.2A2 2 0 0 0 2 8v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2M7 20a3 3 0 1 1 0-6 3 3 0 0 1 0 6m13-8h-2v-2h-2v2H4V8h16z"/></svg>
+        <span>Radio</span><em class="count radio-live"></em>
       </button>
-      <button class="nav-item" data-view="artists">
-        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9m0 2c-3.3 0-9 1.7-9 5v2h18v-2c0-3.3-5.7-5-9-5"/></svg>
-        <span>Artists</span><em class="count" id="countArtists"></em>
+      <button class="nav-item" data-cmd="eq" title="Equalizer &amp; Vibes">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 17h6v2H3zm0-12h10v2H3zm10 16v-2h8v-2h-8v-2h-2v6zM7 9v2H3v2h4v2h2V9zm14 4v-2H11v2zm-6-4h2V7h4V5h-4V3h-2z"/></svg>
+        <span>Equalizer &amp; Vibes</span>
       </button>
-      <button class="nav-item" data-view="favorites">
-        <svg viewBox="0 0 24 24"><path fill="currentColor" d="m12 21.4-1.5-1.3C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.5 11.5z"/></svg>
-        <span>Favourites</span><em class="count" id="countFavs"></em>
+      <button class="nav-item" data-view="connect" title="Connect devices">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h9a2 2 0 0 1 2 2v3h-2V6H4v9h6v2H8v2h2v1H6v-1h0v-2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m13 6h4a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1m0 2v6h4v-6z"/></svg>
+        <span>Connect devices</span><em class="count conn-count"></em>
       </button>
-      <button class="nav-item" data-view="playlists">
-        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 5h12v2H3zm0 4h12v2H3zm0 4h8v2H3zm14-4v6.3a3 3 0 1 0 2 2.7V11h3V9z"/></svg>
-        <span>Playlists</span><em class="count" id="countPlaylists"></em>
+      <button class="nav-item" data-view="settings" title="Settings">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.1 12.9a7 7 0 0 0 0-1.8l2-1.6a.5.5 0 0 0 .1-.6l-1.9-3.3a.5.5 0 0 0-.6-.2l-2.4 1a7 7 0 0 0-1.6-.9L14.4 3a.5.5 0 0 0-.5-.4h-3.8a.5.5 0 0 0-.5.4l-.4 2.5a7 7 0 0 0-1.6.9l-2.4-1a.5.5 0 0 0-.6.2L2.7 8.9a.5.5 0 0 0 .1.6l2 1.6a7 7 0 0 0 0 1.8l-2 1.6a.5.5 0 0 0-.1.6l1.9 3.3c.1.2.4.3.6.2l2.4-1a7 7 0 0 0 1.6.9l.4 2.5c0 .2.3.4.5.4h3.8c.2 0 .5-.2.5-.4l.4-2.5a7 7 0 0 0 1.6-.9l2.4 1c.2.1.5 0 .6-.2l1.9-3.3a.5.5 0 0 0-.1-.6zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7"/></svg>
+        <span>Settings</span>
       </button>
-      <button class="nav-item" data-view="stats">
-        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 21V10h3v11zm5.5 0V3h3v18zM16 21v-7h3v7z"/></svg>
-        <span>Listening Stats</span>
-      </button>
-      <button class="nav-item" data-view="queue">
-        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 6h13v2H3zm0 5h13v2H3zm0 5h9v2H3zm15-5v5.3a3 3 0 1 0 2 2.7V13h2v-2z"/></svg>
-        <span>Up Next</span>
-      </button>
-    </nav>
 
-    <div class="sb-title">Play</div>
-    <button class="nav-item dj-nav" data-cmd="dj-start">
-      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
-      <span>Tunebox DJ</span><em class="count dj-state">Off</em>
-    </button>
-    <button class="nav-item" data-view="radio">
-      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 6H8.3l8.3-3.4L15.9 1 3.2 6.2A2 2 0 0 0 2 8v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2M7 20a3 3 0 1 1 0-6 3 3 0 0 1 0 6m13-8h-2v-2h-2v2H4V8h16z"/></svg>
-      <span>Radio</span><em class="count radio-live"></em>
-    </button>
-    <button class="nav-item" data-cmd="eq">
-      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 17h6v2H3zm0-12h10v2H3zm10 16v-2h8v-2h-8v-2h-2v6zM7 9v2H3v2h4v2h2V9zm14 4v-2H11v2zm-6-4h2V7h4V5h-4V3h-2z"/></svg>
-      <span>Equalizer &amp; Vibes</span>
-    </button>
-    <button class="nav-item" data-view="connect">
-      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h9a2 2 0 0 1 2 2v3h-2V6H4v9h6v2H8v2h2v1H6v-1h0v-2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m13 6h4a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1m0 2v6h4v-6z"/></svg>
-      <span>Connect devices</span><em class="count conn-count"></em>
-    </button>
-    <button class="nav-item" data-view="settings">
-      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.1 12.9a7 7 0 0 0 0-1.8l2-1.6a.5.5 0 0 0 .1-.6l-1.9-3.3a.5.5 0 0 0-.6-.2l-2.4 1a7 7 0 0 0-1.6-.9L14.4 3a.5.5 0 0 0-.5-.4h-3.8a.5.5 0 0 0-.5.4l-.4 2.5a7 7 0 0 0-1.6.9l-2.4-1a.5.5 0 0 0-.6.2L2.7 8.9a.5.5 0 0 0 .1.6l2 1.6a7 7 0 0 0 0 1.8l-2 1.6a.5.5 0 0 0-.1.6l1.9 3.3c.1.2.4.3.6.2l2.4-1a7 7 0 0 0 1.6.9l.4 2.5c0 .2.3.4.5.4h3.8c.2 0 .5-.2.5-.4l.4-2.5a7 7 0 0 0 1.6-.9l2.4 1c.2.1.5 0 .6-.2l1.9-3.3a.5.5 0 0 0-.1-.6zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7"/></svg>
-      <span>Settings</span>
-    </button>
+      <div class="sb-title sb-title-row"><span>Your Playlists</span><button class="link-btn" data-cmd="new-playlist" title="New playlist">+ New</button></div>
+      <div id="playlistNav"></div>
 
-    <div class="sb-title sb-title-row"><span>Your Playlists</span><button class="link-btn" data-cmd="new-playlist" title="New playlist">+ New</button></div>
-    <div id="playlistNav"></div>
-
-    <div class="sb-title">Folders</div>
-    <ul class="folder-list" id="folderList"></ul>
-    <div class="sb-empty" id="noFolders">No music added yet.</div>
-    <button class="nav-item subtle" data-cmd="open-folder">
-      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/></svg>
-      <span>Add music folder</span>
-    </button>
-    <button class="nav-item subtle" data-cmd="rescan">
-      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 4a8 8 0 0 1 7.4 5H17v2h6V5h-2v2.3A10 10 0 0 0 2 12h2a8 8 0 0 1 8-8m8 8a8 8 0 0 1-15.4 3H7v-2H1v6h2v-2.3A10 10 0 0 0 22 12z"/></svg>
-      <span>Check for new songs</span>
-    </button>
-    <button class="nav-item subtle" data-cmd="add-files">
-      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M13 11h7v2h-7v7h-2v-7H4v-2h7V4h2z"/></svg>
-      <span>Add songs…</span>
-    </button>
+      <div class="sb-title">Folders</div>
+      <ul class="folder-list" id="folderList"></ul>
+      <div class="sb-empty" id="noFolders">No music added yet.</div>
+      <button class="nav-item subtle" data-cmd="open-folder">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/></svg>
+        <span>Add music folder</span>
+      </button>
+      <button class="nav-item subtle" data-cmd="rescan">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 4a8 8 0 0 1 7.4 5H17v2h6V5h-2v2.3A10 10 0 0 0 2 12h2a8 8 0 0 1 8-8m8 8a8 8 0 0 1-15.4 3H7v-2H1v6h2v-2.3A10 10 0 0 0 22 12z"/></svg>
+        <span>Check for new songs</span>
+      </button>
+      <button class="nav-item subtle" data-cmd="add-files">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M13 11h7v2h-7v7h-2v-7H4v-2h7V4h2z"/></svg>
+        <span>Add songs…</span>
+      </button>
+    </div>
 
     <div class="sb-foot">
       <button class="install-pill" id="btnInstall" hidden>
@@ -382,24 +389,28 @@
 
 <!-- Equalizer + sound effects -->
 <div class="eq-panel glass-strong" id="eqPanel" hidden>
-  <div class="eq-head">
-    <span>Equalizer &amp; Vibes</span>
+  <div class="eq-head" id="eqHead">
+    <span class="eq-title" id="eqTitle">Equalizer &amp; Vibes</span>
+    <span class="eq-mini-sum" id="eqMiniSum"></span>
     <span class="spacer"></span>
     <button class="link-btn" id="eqReset">Reset</button>
+    <button class="icon-btn small" id="eqMin" title="Minimise equalizer" aria-label="Minimise equalizer" aria-expanded="true">
+      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 8l6 6-1.4 1.4L12 10.8l-4.6 4.6L6 14z"/></svg>
+    </button>
     <button class="icon-btn small" id="eqClose" aria-label="Close equalizer">
       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg>
     </button>
   </div>
   <div class="eq-scroll">
-    <div class="sp-box">
+    <div class="sp-box eq-hide-ios">
       <div class="sp-title">Sound profile</div>
       <div id="spChips"></div>
       <div class="sp-desc"></div>
     </div>
-    <div class="sp-title">Equalizer</div>
-    <div class="eq-presets" id="eqPresets"></div>
-    <div class="eq-bands" id="eqBands"></div>
-    <div class="eq-row">
+    <div class="sp-title eq-hide-ios">Equalizer</div>
+    <div class="eq-presets eq-hide-ios" id="eqPresets"></div>
+    <div class="eq-bands eq-hide-ios" id="eqBands"></div>
+    <div class="eq-row eq-hide-ios">
       <span>Volume boost</span>
       <input type="range" class="range" id="eqPreamp" min="-12" max="12" step="1" value="0">
       <b id="eqPreampVal">0 dB</b>
@@ -411,7 +422,7 @@
       <input type="range" class="range" id="fxSpeed" min="0.5" max="1.5" step="0.01" value="1">
       <b id="fxSpeedVal">1.00×</b>
     </div>
-    <div class="eq-row">
+    <div class="eq-row eq-hide-ios">
       <span>Reverb</span>
       <input type="range" class="range" id="fxReverb" min="0" max="0.8" step="0.01" value="0">
       <b id="fxReverbVal">0%</b>
@@ -435,7 +446,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="js/vendor/qrcode.js"></script>
-<script src="js/metadata.js?v=33"></script>
-<script src="js/app.js?v=33"></script>
+<script src="js/metadata.js?v=34"></script>
+<script src="js/app.js?v=34"></script>
 </body>
 </html>
