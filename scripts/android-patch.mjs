@@ -27,14 +27,17 @@ if (gradle === before && !/manifestPlaceholders\["usesCleartextTraffic"\]\s*=\s*
 
 // 2. Add the release signing config.
 if (!/import java\.io\.FileInputStream/.test(gradle)) {
-  gradle = gradle.replace(/^(import [^\n]+\n)/m, 'import java.io.FileInputStream\n$1');
+  gradle = gradle.replace(
+    /^(import [^\n]+\n)/m,
+    'import java.io.FileInputStream\nimport java.util.Properties\n$1'
+  );
 }
 
 if (!/signingConfigs\s*\{/.test(gradle)) {
   const signingBlock = `    signingConfigs {
         create("release") {
             val keystorePropertiesFile = rootProject.file("keystore.properties")
-            val keystoreProperties = java.util.Properties()
+            val keystoreProperties = Properties()
             if (keystorePropertiesFile.exists()) {
                 keystoreProperties.load(FileInputStream(keystorePropertiesFile))
             }

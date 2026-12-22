@@ -30,6 +30,8 @@
   var IS_PHONE = IS_IOS || IS_ANDROID;
   // True inside the Tauri desktop/Android shell (the website stays a normal PWA).
   var IS_TAURI = !!(window.__TAURI_INTERNALS__ || window.__TAURI__);
+  // iPhone and the native Android app can only pick songs, not folders.
+  var PICK_SONGS_ONLY = IS_IOS || (IS_ANDROID && IS_TAURI);
 
   // Where the hosted site points people to get a native build. The release
   // workflow uploads these exact file names, so the links stay stable.
@@ -117,6 +119,18 @@
   function extOf(name) {
     var i = name.lastIndexOf('.');
     return i < 0 ? '' : name.slice(i + 1).toLowerCase();
+  }
+
+  // Some Android file providers hand over files without an extension. Fall back
+  // to the MIME type the picker reported for them.
+  function extFromMime(type) {
+    var map = {
+      'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a',
+      'audio/aac': 'aac', 'audio/flac': 'flac', 'audio/x-flac': 'flac', 'audio/wav': 'wav',
+      'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/aiff': 'aiff', 'audio/x-aiff': 'aiff',
+      'audio/ogg': 'ogg', 'audio/opus': 'opus', 'audio/webm': 'webm'
+    };
+    return map[String(type || '').split(';')[0].trim().toLowerCase()] || '';
   }
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -281,6 +295,10 @@
       var fname = e.file.name;
       if (fname.charAt(0) === '.') continue; // macOS "._" resource files etc.
       var ext = extOf(fname);
+      if (AUDIO_EXT.indexOf(ext) < 0 && IMG_EXT.indexOf(ext) < 0 && ext !== 'm4p' && ext !== 'lrc') {
+        var mimeExt = extFromMime(e.file.type);
+        if (mimeExt) ext = mimeExt;
+      }
       var dir = e.path.slice(0, Math.max(0, e.path.lastIndexOf('/')));
       if (IMG_EXT.indexOf(ext) >= 0) {
         var sc = imageScore(fname), prev = state.folderImages.get(dir);
@@ -2604,8 +2622,8 @@
   var hasFSA = typeof window.showDirectoryPicker === 'function';
 
   async function openFolder() {
-    if (IS_IOS) { $('fileInput').click(); return; } // iPhone can only pick songs
-    if (IS_ANDROID && !window.showDirectoryPicker) { $('dirInput').click(); return; } // Android: pick a whole folder
+    if (PICK_SONGS_ONLY) { $('fileInput').click(); return; } // iPhone / native Android: pick songs
+    if (IS_ANDROID && !window.showDirectoryPicker) { $('dirInput').click(); return; } // Android browser: pick a whole folder
     if (!hasFSA) { $('dirInput').click(); return; }
     var handle;
     try {
@@ -3178,8 +3196,8 @@
 
       sCard('Library', plural(state.tracks.length, 'song') + ' · ' + plural(getAlbums().length, 'album') + ' · song info saved for ' + plural(cached, 'song'),
         sRow('Open library automatically', 'Load your music folder when Tunebox starts (Chrome).', sSwitch('autoOpen')) +
-        sRow('Add music', 'Folders or single songs.', sBtn('Add folder', 'data-cmd="open-folder"', true) + ' ' + sBtn('Add songs', 'data-cmd="add-files"')) +
-        sRow('Check for new songs', hasFSA ? 'Look in your music folders for songs you’ve added.' : 'Pick your music folder again — only new songs are added.', sBtn('Check now', 'data-action="rescan"')) +
+        sRow('Add music', PICK_SONGS_ONLY ? 'Songs from this device.' : 'Folders or single songs.', PICK_SONGS_ONLY ? sBtn('Add songs', 'data-cmd="add-files"', true) : sBtn('Add folder', 'data-cmd="open-folder"', true) + ' ' + sBtn('Add songs', 'data-cmd="add-files"')) +
+        sRow('Check for new songs', hasFSA ? 'Look in your music folders for songs you’ve added.' : PICK_SONGS_ONLY ? 'Pick songs from your device — only new ones are added.' : 'Pick your music folder again — only new songs are added.', sBtn('Check now', 'data-action="rescan"')) +
         (hasFSA ? sRow('Watch folders', 'Automatically add new songs when you come back to Tunebox (and every 10 minutes).', sSwitch('watchFolders')) : '') +
         sRow('Tidy up song info', 'Clean messy names like “track01 (Official Video) [320kbps]” and join albums split across folders.', sBtn('Tidy up…', 'data-cmd="tidy"') + (tidyBackup ? ' ' + sBtn('Undo', 'data-cmd="tidy-undo"') : '')) +
         sRow('Even out volume', 'Plays quiet and loud songs at the same level (uses ReplayGain tags, or measures each song).', sSwitch('level')) +
@@ -3349,7 +3367,7 @@
   async function rescanFolders(quiet) {
     if (!hasFSA) {
       if (quiet) return;
-      if (IS_IOS) { $('fileInput').click(); return; }
+      if (PICK_SONGS_ONLY) { $('fileInput').click(); return; }
       toast('Pick the same folder again. Only new songs are added.', 3500);
       setTimeout(function () { $('dirInput').click(); }, 400);
       return;
@@ -4168,7 +4186,7 @@
     var choice = copyChoice(opts.root);
     if (choice === 'no' && !opts.confirmed) return;
     if (choice === 'fit' && !opts.confirmed) opts = { root: opts.root, confirmed: true, fit: true };
-    var list = entries.filter(function (e) { return KEEP_RE.test(e.file.name); });
+    var list = entries.filter(function (e) { return KEEP_RE.test(e.file.name) || /^audio\//i.test(e.file.type || ''); });
     if (!list.length) return;
     // asking every file for its size is slow on phones, so estimate from a sample
     var sample = list.length > 60 ? list.filter(function (e, i) { return i % Math.ceil(list.length / 40) === 0; }) : list;
@@ -4540,8 +4558,8 @@
     var items = [
       ['albums', 'Albums', 'view'], ['artists', 'Artists', 'view'], ['playlists', 'Playlists', 'view'], ['favorites', 'Favourites', 'view'],
       ['queue', 'Up Next', 'view'], ['stats', 'Listening Stats', 'view'], ['eq', 'Equalizer & Vibes', 'cmd'], ['sleep', 'Sleep timer', 'cmd'],
-      ['open-folder', IS_IOS ? 'Add songs' : 'Add a music folder', 'cmd'], ['rescan', 'Check for new songs', 'cmd'], ['radio', 'Radio', 'view'], ['car', 'Car mode', 'cmd'], ['tour', 'Help & tour', 'cmd'], ['output', 'Play on… / Cast', 'cmd'], ['connect', 'Connect devices', 'view'], ['sync', 'Copy settings to another device', 'cmd'], ['add-files', 'Add songs', 'cmd']
-    ].filter(function (it) { return !(IS_IOS && it[0] === 'open-folder'); });
+      ['open-folder', PICK_SONGS_ONLY ? 'Add songs' : 'Add a music folder', 'cmd'], ['rescan', 'Check for new songs', 'cmd'], ['radio', 'Radio', 'view'], ['car', 'Car mode', 'cmd'], ['tour', 'Help & tour', 'cmd'], ['output', 'Play on… / Cast', 'cmd'], ['connect', 'Connect devices', 'view'], ['sync', 'Copy settings to another device', 'cmd'], ['add-files', 'Add songs', 'cmd']
+    ].filter(function (it) { return !(PICK_SONGS_ONLY && it[0] === 'open-folder'); });
     openModal('<h3>Browse</h3><div class="browse-list">' + items.map(function (it) {
       return '<button ' + (it[2] === 'view' ? 'data-view="' + it[0] + '"' : 'data-cmd="' + it[0] + '"') + ' data-close>' + it[1] + '<span>›</span></button>';
     }).join('') + '</div>', null, 'sheet');
@@ -7293,13 +7311,26 @@
 
   /* ------------------------------ start ------------------------------ */
 
-  if (IS_IOS || (IS_ANDROID && !window.showDirectoryPicker)) {
-    $('emptyLead').innerHTML = 'Point Tunebox at the folder where your songs live. It plays them straight from your phone &mdash; nothing is uploaded, and it works without internet.';
-    if (IS_IOS) {
+  // Android file providers often tag music as generic data, which hides files behind
+  // an accept filter. Show everything in the picker; ingest filters by type and extension.
+  if (IS_ANDROID) $('fileInput').removeAttribute('accept');
+
+  if (IS_IOS || IS_ANDROID) {
+    if (IS_IOS || IS_TAURI) {
+      $('emptyLead').innerHTML = IS_TAURI
+        ? 'Choose songs from your phone’s Music or Download folder. They play right here &mdash; nothing is uploaded, and they stay in Tunebox.'
+        : 'Point Tunebox at the folder where your songs live. It plays them straight from your phone &mdash; nothing is uploaded, and it works without internet.';
       $('btnEmptyOpen').textContent = 'Choose songs';
       $('btnEmptyOpen').nextElementSibling.hidden = true;
-      $('emptyHint').textContent = 'Pick songs from the Files app — select several at once. They play right here, nothing is uploaded.';
-    } else {
+      if (IS_TAURI) {
+        $('emptyHint').textContent = 'In the picker, open Music or Download, then select your songs — you can pick several at once. They stay on this device and play offline.';
+        var sbFolder = document.querySelector('.sidebar [data-cmd="open-folder"]');
+        if (sbFolder) sbFolder.hidden = true;
+      } else {
+        $('emptyHint').textContent = 'Pick songs from the Files app — select several at once. They play right here, nothing is uploaded.';
+      }
+    } else if (!window.showDirectoryPicker) {
+      $('emptyLead').innerHTML = 'Point Tunebox at the folder where your songs live. It plays them straight from your phone &mdash; nothing is uploaded, and it works without internet.';
       $('emptyHint').textContent = 'Choose your Music or Download folder to add everything in it, or pick single songs. Nothing is uploaded. Use “Check for new songs” later to add new ones.';
     }
   }
